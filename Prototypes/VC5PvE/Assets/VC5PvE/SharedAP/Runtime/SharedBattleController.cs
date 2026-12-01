@@ -99,12 +99,17 @@ namespace VC5PvE.SharedAP
         void Update()
         {
             if(FocusTutorialActive)CheckFocusTutorialState();
-            if(FocusTutorialActive&&(FocusExitOpen||FocusRestartConfirm||FocusRecoveryReason!=null))return;
-            if(!CanAct)return;
-            if(Input.GetKeyDown(KeyCode.Escape)||Input.GetMouseButtonDown(1)){Cancel();return;}
-            if(Board==null||IsDragging||Stage==SharedInputStage.Retain)return;
-            bool blocked;DropRecipient(Input.mousePosition,out blocked);if(blocked)return;
-            SPos cell;if(!TryCell(Input.mousePosition,out cell))return;
+            if(!CanAct || Board==null || FocusTutorialActive&&(FocusExitOpen||FocusRestartConfirm||FocusRecoveryReason!=null))
+            { CancelBoardOrbitGesture(); return; }
+            if(Input.GetKeyDown(KeyCode.Escape)||Input.GetMouseButtonDown(1)){CancelBoardOrbitGesture();Cancel();return;}
+            if(IsDragging||Stage==SharedInputStage.Retain){CancelBoardOrbitGesture();return;}
+            UpdateBoardPointer();
+        }
+
+        void InspectBoardPointer(Vector2 point, bool pressed)
+        {
+            bool blocked;DropRecipient(point,out blocked);if(blocked)return;
+            SPos cell;if(!TryCell(point,out cell))return;
             if(FocusTutorialActive&&!FocusAllowsCell(cell))
             {
                 if(hovered.HasValue&&pending!=null){hovered=null;Preview=null;previewAction=null;ShowPreview();Render();}
@@ -112,7 +117,7 @@ namespace VC5PvE.SharedAP
             }
             if(!hovered.HasValue||hovered.Value!=cell)
             {hovered=cell;if(pending!=null){Preview=PreviewAt(cell);if(PendingCard?.Kind==SCard.Charge&&Stage==SharedInputStage.Landing)ShowChargeLandingRange(cell);ShowPreview();Render();}}
-            if(Input.GetMouseButtonDown(0)&&Time.frameCount!=ignoreClickFrame)ClickCell(cell);
+            if(pressed&&Time.frameCount!=ignoreClickFrame)ClickCell(cell);
         }
         public void ClickScreen(Vector2 point)
         {bool blocked;DropRecipient(point,out blocked);if(blocked)return;SPos cell;if(TryCell(point,out cell))ClickCell(cell);}
@@ -404,6 +409,7 @@ namespace VC5PvE.SharedAP
         bool tutorialSkipped, tutorialCardPlayed, tutorialStepUsed, tutorialAttackUsed, tutorialEndedTurn;
         void ResetLessons()
         {
+            ResetBoardOrbit();
             tutorialCardPlayed=tutorialStepUsed=tutorialAttackUsed=tutorialEndedTurn=false;
         }
         void AdvanceTutorialForCardAssigned(SCardInstance card)

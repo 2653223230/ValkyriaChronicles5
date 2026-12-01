@@ -30,6 +30,7 @@ namespace VC5PvE
         private readonly List<GameObject> intentObjects = new List<GameObject>();
         private readonly List<LineRenderer> intentLines = new List<LineRenderer>();
         private readonly List<Transform> driftingMotes = new List<Transform>();
+        private readonly List<Transform> paintedScenery = new List<Transform>();
         private readonly List<Vector3> moteOrigins = new List<Vector3>();
         private readonly List<float> motePhases = new List<float>();
         private Transform boardRoot;
@@ -818,6 +819,14 @@ namespace VC5PvE
             }
         }
 
+        public void FaceSceneryToCamera()
+        {
+            if (viewCamera == null) return;
+            var rotation = viewCamera.transform.rotation;
+            foreach (var scenery in paintedScenery)
+                if (scenery != null) scenery.rotation = rotation;
+        }
+
         private void SpawnOrPrimitive(GameObject[] prefabs, PrimitiveType fallback, Vector3 position, float scale, string label)
         {
             if (ScenerySprites!=null && ScenerySprites.Length==4)
@@ -828,6 +837,7 @@ namespace VC5PvE
                 {
                     var prop=new GameObject(label+" painted");prop.transform.SetParent(boardRoot,false);prop.transform.position=position;
                     prop.transform.rotation=viewCamera.transform.rotation;
+                    paintedScenery.Add(prop.transform);
                     var renderer=prop.AddComponent<SpriteRenderer>();renderer.sprite=sprite;
                     if(sceneryMaterial==null)
                     {
@@ -1095,7 +1105,7 @@ namespace VC5PvE
             if (unitRoot != null) { unitRoot.gameObject.SetActive(false); Destroy(unitRoot.gameObject); }
             boardRoot = unitRoot = null;
             unitViews.Clear(); highlightObjects.Clear(); intentObjects.Clear(); intentLines.Clear();
-            driftingMotes.Clear(); moteOrigins.Clear(); motePhases.Clear();
+            driftingMotes.Clear(); moteOrigins.Clear(); motePhases.Clear(); paintedScenery.Clear();
             DestroyGeneratedSceneMaterials();
         }
 
