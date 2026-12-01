@@ -86,7 +86,7 @@ namespace VC5PvE.SharedAP
                 orbitStartAngle = 0;
             }
 
-            orbitAngle = Mathf.Repeat(orbitStartAngle - delta * 180f / viewportSize, 360f);
+            orbitAngle = Mathf.Repeat(orbitStartAngle + delta * 180f / viewportSize, 360f);
             var turn = Quaternion.AngleAxis(orbitAngle, Vector3.up);
             // BoardView.World centers the battlefield at the world origin.
             ViewCamera.transform.SetPositionAndRotation(turn * initialCameraPosition, turn * initialCameraRotation);

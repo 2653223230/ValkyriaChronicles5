@@ -71,6 +71,23 @@ namespace VC5PvE.SharedAP.Tests
         }
 
         [Test]
+        public void NearBoardEdgeFollowsHorizontalDragAndReversal()
+        {
+            var camera = flow.ViewCamera;
+            var nearEdge = Vector3.ProjectOnPlane(camera.transform.position, Vector3.up).normalized * 2f;
+            float initialX = camera.WorldToScreenPoint(nearEdge).x;
+            var start = BlankPoint(camera);
+            float distance = Mathf.Min(camera.pixelWidth, camera.pixelHeight) * .2f;
+            SendPointer(start, true, true, false);
+            SendPointer(start + Vector2.left * distance, false, true, false);
+            float leftX = camera.WorldToScreenPoint(nearEdge).x;
+            Assert.That(leftX, Is.LessThan(initialX - 1f), "The near board edge should follow a left drag.");
+            SendPointer(start, false, false, true);
+            Assert.That(camera.WorldToScreenPoint(nearEdge).x, Is.EqualTo(initialX).Within(.1f),
+                "Dragging right to the starting point should bring the board back.");
+        }
+
+        [Test]
         public void BoardDragDoesNotRotateDuringCardTargetingOrFocusTutorial()
         {
             var camera = flow.ViewCamera;
