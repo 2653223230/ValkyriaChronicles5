@@ -19,7 +19,7 @@ namespace VC5PvE.SharedAP
                 Revision = state.Revision,
                 RandomSeed = state.Seed,
                 Phase = ToBattlePhase(state.Phase),
-                LevelIndex = 1,
+                LevelIndex = state.Stage >= 1 && state.Stage <= 3 ? state.Stage : 1,
                 BossTelegraph = null
             };
 
@@ -66,6 +66,9 @@ namespace VC5PvE.SharedAP
                 Request = ToActionRequest(request, actorMoved ? actorAfter.Position : (SPos?)null),
                 Path = new List<GridPos>()
             };
+            if (!actorMoved && request != null && request.Kind == SActionKind.Card && request.Destination.HasValue &&
+                actorBefore != null && actorBefore.Role == SRole.Mage)
+                adapted.Request.Destination = null; // Destination is the blast center, not a movement order.
             if (request != null && request.Kind == SActionKind.Card && before != null)
             {
                 var card = before.Hand.FirstOrDefault(c => c.Id == request.CardId);
@@ -144,9 +147,11 @@ namespace VC5PvE.SharedAP
                 ActorId = request.ActorId,
                 CardId = request.CardId,
                 TargetId = request.TargetId,
-                Destination = actorDestination.HasValue
-                    ? new GridPos(actorDestination.Value.X, actorDestination.Value.Y)
-                    : (GridPos?)null
+                Destination = request.Destination.HasValue
+                    ? new GridPos(request.Destination.Value.X, request.Destination.Value.Y)
+                    : actorDestination.HasValue
+                        ? new GridPos(actorDestination.Value.X, actorDestination.Value.Y)
+                        : (GridPos?)null
             };
         }
 
@@ -195,6 +200,7 @@ namespace VC5PvE.SharedAP
                 case SRole.Crossbow: return UnitRole.Shooter;
                 case SRole.Guard: return UnitRole.Guard;
                 case SRole.Cannon: return UnitRole.ShieldPillar;
+                case SRole.Boss: return UnitRole.Boss;
                 default: return UnitRole.Guard;
             }
         }

@@ -532,6 +532,14 @@ namespace VC5PvE
             return new Vector3(scale * roleScale, scale * roleScale, 1f);
         }
 
+        public void SetWeaponPose(Vector3 offset, float tilt)
+        {
+            if (spriteRenderer == null) return;
+            spriteInMotion = offset.sqrMagnitude > .000001f || Mathf.Abs(tilt) > .001f;
+            spriteRenderer.transform.localPosition = Vector3.up * FootHeight + offset;
+            spriteRenderer.transform.localRotation = Quaternion.Euler(0f, 0f, tilt);
+        }
+
         private IEnumerator AnimateMeleeLunge(Vector2 direction)
         {
             Vector3 originalPosition = spriteRenderer.transform.localPosition;

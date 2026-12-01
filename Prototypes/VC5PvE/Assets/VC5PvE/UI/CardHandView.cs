@@ -17,8 +17,10 @@ namespace VC5PvE
         public Func<Vector2?> AimOrigin;
         public Func<string> SharedDragSummary;
         public Font Font;
+        public bool WatercolorCampaign;
         private RectTransform root;
         private Sprite[] unitSprites;
+        private static Sprite[] watercolorCardSprites;
 
         public void Build(RectTransform parent, Font font, Sprite[] portraits = null) { root=parent;Font=font;unitSprites=portraits; }
         public void Render(BattleState state, string selectedId, bool enabled, string selectedUnitId = null)
@@ -63,7 +65,7 @@ namespace VC5PvE
             cg.interactable=enabled;cg.alpha=enabled?1f:.35f;cg.blocksRaycasts=enabled;
         }
         public sealed class Presentation
-        { public string Id,Name,Description,UserLabel;public int Cost;public bool Usable,Draggable; }
+        { public string Id,Name,Description,UserLabel,WatercolorMotif;public int Cost;public bool Usable,Draggable; }
         public void RenderPresentation(System.Collections.Generic.IList<Presentation> cards,string selectedId,bool enabled)
         {
             foreach(Transform child in root)
@@ -72,19 +74,33 @@ namespace VC5PvE
                 if(retiring!=null){retiring.DragCancelled=null;retiring.HoverExited=null;}
                 child.gameObject.SetActive(false);Destroy(child.gameObject);
             }
+            float cardWidth = WatercolorCampaign ? 157f * 1.5f : 216f;
+            float cardHeight = WatercolorCampaign ? 137f * 1.5f : 184f;
+            float spacing = cards.Count <= 1 ? 0f : WatercolorCampaign
+                ? Mathf.Min(cardWidth + 8f * 1.5f, Mathf.Max(0f, root.rect.width - cardWidth) / (cards.Count - 1))
+                : Mathf.Min(230f, Mathf.Max(0f, root.rect.width - cardWidth) / (cards.Count - 1));
+            float firstX = WatercolorCampaign
+                ? (cards.Count <= 1 ? (root.rect.width - cardWidth) * .5f : (root.rect.width - (cardWidth + spacing * (cards.Count - 1))) * .5f)
+                : 0f;
             for(int i=0;i<cards.Count;i++)
             {
                 var card=cards[i];string id=card.Id;
-                var r=BattleHud.Panel(root,card.Name,i*230,0,216,184,SharedPaper.Paper,SharedPaper.Edge);
+                Color paper=WatercolorCampaign?new Color32(255,245,226,255):SharedPaper.Paper;
+                Color edge=WatercolorCampaign?new Color32(220,190,151,255):SharedPaper.Edge;
+                var r=BattleHud.Panel(root,card.Name,firstX+i*spacing,0,cardWidth,cardHeight,paper,edge);
                 var group=r.gameObject.AddComponent<CanvasGroup>();group.alpha=card.Usable?1f:.85f;
                 var button=r.gameObject.AddComponent<Button>();button.targetGraphic=r.GetComponent<Image>();button.interactable=enabled;
                 button.onClick.AddListener(()=>Selected?.Invoke(id));
-                DrawCommandIcon(r,card.Name);
-                var title=BattleHud.Label(r,"Card name",58,12,90,37,24,SharedPaper.Ink,Font);title.text=card.Name;
-                var badge=BattleHud.Panel(r,"Shared card cost",150,14,54,26,new Color(.92f,.88f,.77f));
-                BattleHud.Label(badge,"Cost",5,2,48,24,15,SharedPaper.Ink,Font).text=card.Cost+" AP";
-                var text=BattleHud.Label(r,"Card effect",14,62,188,78,18,SharedPaper.Ink,Font);text.text=card.Description;
-                var role=BattleHud.Label(r,"Executor",14,143,188,30,15,SharedPaper.Green,Font);role.text=card.UserLabel;
+                if(WatercolorCampaign)DrawWatercolorCard(r,card);
+                else
+                {
+                    DrawCommandIcon(r,card.Name);
+                    var title=BattleHud.Label(r,"Card name",58,12,90,37,24,SharedPaper.Ink,Font);title.text=card.Name;
+                    var badge=BattleHud.Panel(r,"Shared card cost",150,14,54,26,new Color(.92f,.88f,.77f));
+                    BattleHud.Label(badge,"Cost",5,2,48,24,15,SharedPaper.Ink,Font).text=card.Cost+" AP";
+                    var text=BattleHud.Label(r,"Card effect",14,62,188,78,18,SharedPaper.Ink,Font);text.text=card.Description;
+                    var role=BattleHud.Label(r,"Executor",14,143,188,30,15,SharedPaper.Green,Font);role.text=card.UserLabel;
+                }
                 var drag=r.gameObject.AddComponent<CardDragInput>();drag.SharedCardStyle=true;drag.SharedDragSummary=SharedDragSummary;drag.CardId=id;drag.Enabled=enabled;drag.SetSelected(selectedId==id);drag.SetUsable(card.Usable);drag.AllowUnavailableDrag=card.Draggable;
                 drag.Dropped=(c,p)=>Dropped?.Invoke(c,p);drag.DragStarted=c=>DragStarted?.Invoke(c);drag.DragCancelled=c=>DragCancelled?.Invoke(c);
                 drag.CanDrop=p=>CanDrop==null||CanDrop(p);drag.AimOrigin=AimOrigin;
@@ -93,6 +109,66 @@ namespace VC5PvE
             }
             var cg=root.GetComponent<CanvasGroup>();if(cg==null)cg=root.gameObject.AddComponent<CanvasGroup>();
             cg.interactable=enabled;cg.blocksRaycasts=enabled;cg.alpha=enabled?1f:.35f;
+        }
+        private void DrawWatercolorCard(RectTransform card,Presentation data)
+        {
+            int motif=WatercolorMotifIndex(data.WatercolorMotif);
+            var sprites=WatercolorCardSprites();
+            if(motif>=0&&motif<sprites.Length&&sprites[motif]!=null)
+            {
+                var artwork=BattleHud.Rect(card,"Watercolor illustration",4*1.5f,7*1.5f,70*1.5f,70*1.5f).gameObject.AddComponent<Image>();
+                artwork.sprite=sprites[motif];artwork.preserveAspect=true;artwork.raycastTarget=false;
+            }
+            Color accent=WatercolorMotifColor(motif);
+            var topRule=BattleHud.Panel(card,"Watercolor motif stripe",0,0,157*1.5f,4*1.5f,accent);
+            topRule.GetComponent<Image>().raycastTarget=false;
+            int titleSize=data.Name!=null&&data.Name.Length>=4?28:data.Name!=null&&data.Name.Length==3?30:33;
+            var title=BattleHud.Label(card,"Card name",76*1.5f,15*1.5f,77*1.5f,28*1.5f,titleSize,SharedPaper.Ink,Font);
+            title.text=data.Name;
+            title.resizeTextForBestFit=true;title.resizeTextMinSize=20;title.resizeTextMaxSize=title.fontSize;
+            title.verticalOverflow=VerticalWrapMode.Truncate;
+            var costHost=BattleHud.Rect(card,"Shared card cost",78*1.5f,44*1.5f,70*1.5f,22*1.5f);
+            var cost=BattleHud.Label(costHost,"Cost",0,0,70*1.5f,22*1.5f,21,SharedPaper.Ink,Font);cost.text=data.Cost+" AP";
+            var user=BattleHud.Label(card,"Executor",76*1.5f,62*1.5f,77*1.5f,14*1.5f,13,SharedPaper.Green,Font);
+            user.text=data.UserLabel;user.horizontalOverflow=HorizontalWrapMode.Overflow;user.verticalOverflow=VerticalWrapMode.Overflow;
+            var divider=BattleHud.Panel(card,"Watercolor separator",10*1.5f,80*1.5f,137*1.5f,1.5f,new Color(.65f,.47f,.31f,.8f));
+            divider.GetComponent<Image>().raycastTarget=false;
+            var description=BattleHud.Label(card,"Card effect",10*1.5f,88*1.5f,137*1.5f,49*1.5f,21,SharedPaper.Ink,Font);
+            description.text=data.Description;description.lineSpacing=.9f;
+        }
+        private static Color WatercolorMotifColor(int motif)
+        {
+            switch(motif)
+            {
+                case 0: return new Color32(177,94,70,255);
+                case 1: return new Color32(120,140,104,255);
+                case 2: return new Color32(182,125,73,255);
+                case 3: return new Color32(104,133,130,255);
+                case 4: return new Color32(128,120,156,255);
+                default: return new Color(.65f,.49f,.34f);
+            }
+        }
+        private static Sprite[] WatercolorCardSprites()
+        {
+            if(watercolorCardSprites==null)
+            {
+                watercolorCardSprites=new Sprite[5];
+                for(int i=0;i<watercolorCardSprites.Length;i++)
+                    watercolorCardSprites[i]=Resources.Load<Sprite>("VC5CampaignCards/card"+i);
+            }
+            return watercolorCardSprites;
+        }
+        private static int WatercolorMotifIndex(string motif)
+        {
+            switch(motif)
+            {
+                case "Attack": case "Heavy": case "Pursuit": return 0;
+                case "Move": case "Dash": return 1;
+                case "Charge": return 2;
+                case "Shield": return 3;
+                case "Skill": case "Heal": return 4;
+                default: return -1;
+            }
         }
         static void DrawCommandIcon(RectTransform card,string name)
         {

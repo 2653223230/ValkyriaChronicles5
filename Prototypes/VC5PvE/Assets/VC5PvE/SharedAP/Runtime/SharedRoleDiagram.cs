@@ -42,12 +42,13 @@ namespace VC5PvE.SharedAP
         public void Render(SUnit unit,SState state)
         {
             if(root==null)return;
+            footer.fontSize=16;
             bool has=unit!=null;root.gameObject.SetActive(has);if(!has)return;
             heading.text=unit.Name+" · "+(unit.Role==SRole.Vanguard?"前排肉盾／突进近战":unit.Role==SRole.Archer?"远程单体":"远程范围");
             weapon.text=unit.Role==SRole.Vanguard?"武器 3伤 · 射程1 · 单体":unit.Role==SRole.Archer?
-                (unit.Braced?"武器 4伤 · 射程4 · 单体\n移动解除架弩。":"武器 2伤 · 射程3 · 单体\n架弩后4伤、射程4，移动解除。"):
+                (unit.Braced?"武器 4伤 · 射程4 · 单体\n移动解除架弩。":"武器 2伤 · 射程3 · 单体\n架弩后4伤、射程4；移动解除。"):
                 "武器 1伤 · 射程2\n主目标与四邻可见敌人各1伤。";
-            skill.text=unit.Role==SRole.Vanguard?"冲撞 · 打出战技牌，消耗 1 AP\n推邻敌1格，自己护盾至少2。\n推不开仍得盾；炮座不移动。":unit.Role==SRole.Archer?"架弩 · 打出战技牌，消耗 1 AP\n下一击主目标＋2伤、射程＋1。\n移动解除；至下轮行动结束。":"星火爆裂 · 消耗 1 AP\n点 2 格内的敌人，目标及四邻\n可见敌人各受 2 伤。友军安全。";
+            skill.text=unit.Role==SRole.Vanguard?"冲撞 · 打出战技牌，消耗 1 AP\n推邻敌1格，自己护盾至少2。\n推不开仍得盾；炮座不移动。":unit.Role==SRole.Archer?"架弩 · 打出战技牌，消耗 1 AP\n下一击主目标＋2伤、射程＋1。\n移动解除；未使用时，下个己方回合结束时解除。":"星火爆裂 · 消耗 1 AP\n点 2 格内的敌人，目标及四邻\n可见敌人各受 2 伤。友军安全。";
             secondaryTitle.text="施放前                       →              施放后";
             Color idle=new Color(.83f,.86f,.78f),range=new Color(.24f,.80f,.72f),center=new Color(.94f,.75f,.34f),effect=new Color(.98f,.47f,.26f),friendly=new Color(.27f,.70f,.96f);
             foreach(var image in cells)image.color=idle;
@@ -87,6 +88,11 @@ namespace VC5PvE.SharedAP
                 beforeLabels[5].text=afterLabels[5].text="己";
                 footer.text="点中心弩手，一次命中三名敌兵。";
 
+            }
+            if(state!=null&&state.Talent.HasValue&&state.Talent.Value==unit.Role)
+            {
+                footer.fontSize=14;
+                footer.text="本领 · "+SharedRoleInfo.TalentName(unit.Role)+"\n"+SharedRoleInfo.TalentDetails(unit.Role);
             }
         }
         static string RoleName(SRole role)=>role==SRole.Vanguard?"先锋":role==SRole.Archer?"射手":"术师";

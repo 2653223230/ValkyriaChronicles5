@@ -514,7 +514,7 @@ namespace VC5PvE
             if (state != null) currentState = state;
         }
 
-        public IEnumerator Animate(ActionPlan plan, ActionResult result)
+        public IEnumerator Animate(ActionPlan plan, ActionResult result, IEnumerator weaponEffect = null)
         {
             if (plan == null || plan.Request == null) yield break;
             UnitView actor;
@@ -537,13 +537,16 @@ namespace VC5PvE
 
                 if (result != null && result.Success)
                 {
-                    if (plan.DamageSummary != null || result.Healing > 0)
+                    if (weaponEffect != null)
+                        yield return weaponEffect;
+                    else if (plan.DamageSummary != null || result.Healing > 0)
                         yield return actor.AnimateAction(recipient, plan.DamageSummary != null, result.Healing > 0);
                     else if (plan.Request.Kind == ActionKind.Card)
                         recipient.PlayStatusEffect(SupportEffectColor(plan.Request.CardId));
                 }
 
-                if (result != null && plan.Request.Kind != ActionKind.BossAoe && (result.Damage > 0 || result.Healing > 0))
+                if (result != null && plan.Request.Kind != ActionKind.BossAoe && (result.Damage > 0 || result.Healing > 0)
+                    && (weaponEffect == null || !string.IsNullOrEmpty(plan.Request.TargetId)))
                 {
                     recipient.ShowFloatingText(result.Damage > 0 ? "-" + result.Damage : "+" + result.Healing,
                         result.Damage > 0 ? new Color(1f, 0.48f, 0.36f) : new Color(0.44f, 1f, 0.72f));

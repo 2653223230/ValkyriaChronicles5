@@ -1,0 +1,383 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace VC5PvE.SharedAP
+{
+    public sealed partial class SharedHud
+    {
+        RectTransform campaignIntro, campaignScreen;
+        Font campaignFont;
+        Text campaignIntroBody, campaignTitle, campaignBody, campaignDeckStatus;
+        readonly Button[] talentChoices = new Button[3];
+        readonly Button[] campaignAddChoices = new Button[2];
+        Button[] campaignRemoveChoices;
+        Button campaignSkipAdd, campaignConfirm, campaignRetry, campaignNew;
+        readonly SRole[] talentRoles = { SRole.Archer, SRole.Vanguard, SRole.Mage };
+        readonly SCard[] addCards = { SCard.Pursuit, SCard.Dash };
+        SRole? chosenTalent;
+        SCard? chosenCampaignAdd, chosenCampaignRemove;
+        int introRunNumber = int.MinValue;
+        bool introDismissed, introCollapsed;
+        Text campaignApNumber;
+        static readonly Color32 CampaignPaper = new Color32(255,245,226,255);
+        static readonly Color32 CampaignGreen = new Color32(53,73,66,255);
+        static readonly Color32 CampaignGold = new Color32(231,200,138,255);
+        static readonly Color32 CampaignPreviewPip = new Color32(196,112,68,255);
+
+        // The review frame is 1280 × 720; the shared input canvas uses 1920 × 1080.
+        static void SetCampaignRect(RectTransform rect, float x, float y, float width, float height)
+        {
+            rect.anchoredPosition = new Vector2(x,-y)*1.5f;
+            rect.sizeDelta = new Vector2(width,height)*1.5f;
+        }
+
+        static void SetCampaignText(Text label, float x, float y, float width, float height, int size, Color color)
+        {
+            SetCampaignRect(label.rectTransform,x,y,width,height);
+            label.fontSize = Mathf.RoundToInt(size*1.5f);
+            label.color = color;
+        }
+
+        void ApplyWatercolorHud()
+        {
+            var mission = (RectTransform)encounterTitle.transform.parent;
+            SetCampaignRect(mission,18,16,225,63);
+            mission.GetComponent<Image>().color = CampaignGreen;
+            SetCampaignText(encounterTitle,12,5,207,32,23,CampaignPaper);
+            SetCampaignText(encounterObjective,13,37,207,21,14,new Color32(245,222,172,255));
+            Legacy.PartyPanel.ConfigureWatercolorLayout();
+            SetCampaignRect(campaignIntro,18,283,222,82);
+            var rolePanel = transform.Find("Shared role information/Role diagram") as RectTransform;
+            if(rolePanel!=null) rolePanel.anchoredPosition = new Vector2(27,-424.5f);
+
+            var hintPanel = (RectTransform)transform.Find("Shared hint backing");
+            SetCampaignRect(hintPanel,385,12,512,35);
+            hintPanel.GetComponent<Image>().color = CampaignPaper;
+            SetCampaignText(operationHint,399,17,487,26,15,new Color32(56,46,43,255));
+            operationHint.resizeTextForBestFit = true;
+            operationHint.resizeTextMinSize = 16;
+            operationHint.resizeTextMaxSize = 23;
+            operationHint.verticalOverflow = VerticalWrapMode.Truncate;
+
+            SetCampaignRect(apRow,221,531,592,31);
+            apRow.GetComponent<Image>().color = CampaignGreen;
+            apRow.GetComponent<Image>().raycastTarget = false;
+            SetCampaignText(apText,12,5,102,23,14,CampaignPaper);
+            campaignApNumber = BattleHud.Label(apRow,"Available shared AP",174,1,91,42,30,CampaignGold,campaignFont);
+            campaignApNumber.verticalOverflow = VerticalWrapMode.Overflow;
+            campaignApNumber.alignment = TextAnchor.MiddleLeft;
+            for(int i=0;i<apPips.Length;i++)
+                SetCampaignRect(apPips[i].rectTransform,180+i*14,11,9,10);
+            SetCampaignText(apPreview,269,6,147,24,13,CampaignPaper);
+            apPreview.resizeTextForBestFit=true;
+            apPreview.resizeTextMinSize=14;
+            apPreview.resizeTextMaxSize=20;
+            var turnSlip = (RectTransform)statusText.transform.parent;
+            SetCampaignRect(turnSlip,638,531,175,31);
+            turnSlip.GetComponent<Image>().color = Color.clear;
+            SetCampaignText(statusText,2,5,172,25,14,CampaignPaper);
+            statusText.resizeTextForBestFit=true;
+            statusText.resizeTextMinSize=15;
+            statusText.resizeTextMaxSize=21;
+
+            SetCampaignRect(Legacy.HandRoot,221,570,817,137);
+            hand.WatercolorCampaign = true;
+            SetCampaignButton(confirm,607,new Color32(112,66,53,255));
+            SetCampaignButton(cancel,661,CampaignGreen);
+        }
+
+        static void SetCampaignButton(Button button,int top,Color fill)
+        {
+            var rect=(RectTransform)button.transform;
+            SetCampaignRect(rect,1072,top,181,48);
+            button.targetGraphic.color=fill;
+            foreach(Transform child in rect)
+                if(child.name.EndsWith("border",StringComparison.Ordinal)) child.gameObject.SetActive(false);
+            var label=button.GetComponentInChildren<Text>(true);
+            SetCampaignText(label,3,2,175,44,21,CampaignPaper);
+            label.resizeTextForBestFit=true;
+            label.resizeTextMinSize=19;
+            label.resizeTextMaxSize=32;
+        }
+
+        void BuildCampaignUi(RectTransform root, Font font)
+        {
+            campaignFont = font;
+            campaignIntro = BattleHud.Panel(root, "Campaign operation note", 24, 410, 332, 122, SharedPaper.Paper, SharedPaper.Edge);
+            BattleHud.Label(campaignIntro, "Campaign note title", 12, 7, 308, 24, 15, SharedPaper.Green, font).text = "路口交锋 · 操作提示";
+            campaignIntroBody = BattleHud.Label(campaignIntro, "Campaign note copy", 12, 31, 308, 42, 13, SharedPaper.Ink, font);
+            campaignIntroBody.text = "免费短步与普攻由队员执行。拖牌到队员看效果，再选目标或落点；全队共用 6 AP。";
+            campaignIntroBody.verticalOverflow = VerticalWrapMode.Overflow;
+            var collapse = BattleHud.ButtonAt(campaignIntro, "收起提示", 12, 76, 144, 38, font, () =>
+            {
+                introCollapsed = !introCollapsed;
+                RenderCampaignUi();
+            });
+            var skipIntro = BattleHud.ButtonAt(campaignIntro, "跳过说明", 164, 76, 156, 38, font, () =>
+            {
+                introDismissed = true;
+                RenderCampaignUi();
+            }, true);
+            // The operation note is informational: it never captures or gates board input.
+            foreach (var graphic in campaignIntro.GetComponentsInChildren<Graphic>()) graphic.raycastTarget = false;
+            foreach (var button in campaignIntro.GetComponentsInChildren<Button>()) button.GetComponent<Image>().raycastTarget = true;
+            collapse.interactable = true;
+            skipIntro.interactable = true;
+
+            campaignScreen = BattleHud.Panel(root, "Campaign intermission", 460, 116, 1000, 824, SharedPaper.Paper, SharedPaper.Edge);
+            campaignTitle = BattleHud.Label(campaignScreen, "Campaign screen title", 34, 22, 932, 54, 32, SharedPaper.Green, font);
+            campaignBody = BattleHud.Label(campaignScreen, "Campaign screen details", 34, 82, 932, 92, 19, SharedPaper.Ink, font);
+            campaignBody.verticalOverflow = VerticalWrapMode.Overflow;
+
+            for (int i = 0; i < talentChoices.Length; i++)
+            {
+                int index = i;
+                talentChoices[i] = CampaignChoice(campaignScreen, "Talent choice " + i, 34, 184 + i * 154, 932, 136,
+                    TalentChoiceName(talentRoles[i]), SharedRoleInfo.TalentShort(talentRoles[i]), () => SelectCampaignTalent(index));
+            }
+
+            for (int i = 0; i < campaignAddChoices.Length; i++)
+            {
+                int index = i;
+                SCard card = addCards[i];
+                campaignAddChoices[i] = CampaignChoice(campaignScreen, "Add card " + card, 34 + i * 474, 190, 458, 82,
+                    SharedRules.CardName(card), SharedRules.Cost(card) + " AP · " + SharedRules.CardText(card), () => ToggleCampaignAdd(index));
+            }
+            campaignSkipAdd = BattleHud.ButtonAt(campaignScreen, "跳过加牌", 34, 282, 220, 50, font, () =>
+            {
+                chosenCampaignAdd = null;
+                EnsureCampaignRemovalStillAvailable();
+                RenderCampaignUi();
+            });
+            campaignDeckStatus = BattleHud.Label(campaignScreen, "Deck edit status", 270, 286, 690, 44, 18, SharedPaper.Green, font);
+            campaignDeckStatus.verticalOverflow = VerticalWrapMode.Overflow;
+            var kinds = (SCard[])Enum.GetValues(typeof(SCard));
+            campaignRemoveChoices = new Button[kinds.Length];
+            for (int i = 0; i < campaignRemoveChoices.Length; i++)
+            {
+                int index = i;
+                string label = i < kinds.Length ? SharedRules.CardName(kinds[i]) : string.Empty;
+                campaignRemoveChoices[i] = BattleHud.ButtonAt(campaignScreen, label + " ×0",
+                    34 + (i % 2) * 474, 344 + (i / 2) * 58, 458, 50, font, () => ToggleCampaignRemove(index));
+            }
+            campaignConfirm = BattleHud.ButtonAt(campaignScreen, "确认并出发", 664, 754, 300, 58, font, ConfirmCampaignChoice, true);
+
+            campaignRetry = BattleHud.ButtonAt(campaignScreen, "重试本关", 34, 754, 280, 58, font, () => flow.RetryCampaignStage(), true);
+            campaignNew = BattleHud.ButtonAt(campaignScreen, "新冒险", 664, 754, 300, 58, font, () => flow.StartCampaign());
+            campaignIntro.gameObject.SetActive(false);
+            campaignScreen.gameObject.SetActive(false);
+        }
+
+        Button CampaignChoice(RectTransform parent, string name, float x, float y, float width, float height,
+            string heading, string details, Action onClick)
+        {
+            var panel = BattleHud.Panel(parent, name, x, y, width, height, new Color(.06f, .17f, .18f, .96f), SharedPaper.Green);
+            var button = panel.gameObject.AddComponent<Button>();
+            button.targetGraphic = panel.GetComponent<Image>();
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.2f, 1.17f, 1.05f);
+            colors.pressedColor = new Color(.7f, .9f, .9f);
+            colors.disabledColor = new Color(.35f, .4f, .4f, .5f);
+            button.colors = colors;
+            button.onClick.AddListener(() => onClick?.Invoke());
+            var title = BattleHud.Label(panel, name + " title", 14, 6, width - 28, 30, 21, SharedPaper.Gold, campaignFont);
+            title.text = heading;
+            var body = BattleHud.Label(panel, name + " details", 14, 37, width - 28, height - 42, 16, SharedPaper.Paper, campaignFont);
+            body.text = details;
+            body.verticalOverflow = VerticalWrapMode.Overflow;
+            panel.GetComponent<Image>().raycastTarget = true;
+            return button;
+        }
+
+        void RenderCampaignUi()
+        {
+            if (campaignScreen == null || flow == null || flow.State == null) return;
+            bool campaign = flow.IsCampaign;
+            if (!campaign)
+            {
+                campaignIntro.gameObject.SetActive(false);
+                campaignScreen.gameObject.SetActive(false);
+                return;
+            }
+
+            if (introRunNumber != flow.CampaignRunNumber)
+            {
+                introRunNumber = flow.CampaignRunNumber;
+                introDismissed = false;
+                introCollapsed = false;
+            }
+
+            var state = flow.State;
+            bool won = state.Phase == SPhase.Won;
+            bool lost = state.Phase == SPhase.Lost;
+            bool showIntro = state.Stage == 1 && state.Phase == SPhase.Player && !introDismissed && !flow.ShowRoleDetails;
+            campaignIntro.gameObject.SetActive(showIntro);
+            if (showIntro) campaignIntro.SetAsLastSibling();
+            campaignIntro.sizeDelta = new Vector2(332, introCollapsed ? 58 : 122);
+            campaignIntroBody.gameObject.SetActive(!introCollapsed);
+            var introButtons = campaignIntro.GetComponentsInChildren<Button>(true);
+            foreach (var child in introButtons) child.gameObject.SetActive(!introCollapsed || child.name == "收起提示");
+            var collapseRect = introButtons.FirstOrDefault(b => b.name == "收起提示")?.transform as RectTransform;
+            if (collapseRect != null) collapseRect.anchoredPosition = new Vector2(12, introCollapsed ? -7 : -76);
+            if (introCollapsed)
+            {
+                var button = introButtons.FirstOrDefault(b => b.name == "收起提示");
+                if (button != null) button.GetComponentInChildren<Text>().text = "展开说明";
+            }
+            else
+            {
+                var button = introButtons.FirstOrDefault(b => b.name == "收起提示");
+                if (button != null) button.GetComponentInChildren<Text>().text = "收起提示";
+            }
+
+            bool screen = !flow.Busy && (lost || won);
+            campaignScreen.gameObject.SetActive(screen);
+            if (!screen) return;
+            campaignScreen.SetAsLastSibling();
+            int stage = state.Stage;
+            campaignRetry.gameObject.SetActive(lost);
+            campaignNew.gameObject.SetActive(lost || (won && stage == 3));
+            campaignConfirm.gameObject.SetActive(false);
+            campaignSkipAdd.gameObject.SetActive(false);
+            campaignDeckStatus.gameObject.SetActive(false);
+            foreach (var choice in talentChoices) choice.gameObject.SetActive(false);
+            foreach (var choice in campaignAddChoices) choice.gameObject.SetActive(false);
+            foreach (var choice in campaignRemoveChoices) choice.gameObject.SetActive(false);
+
+            if (lost)
+            {
+                campaignTitle.text = "第 " + stage + " 关 · 挑战未完成";
+                campaignBody.text = flow.CampaignSummary + "\n" + CampaignObjective(stage) + "\n小队全员倒下。重试从本关开局重来，并保留已选本领与牌组。";
+                campaignNew.GetComponentInChildren<Text>().text = "新冒险";
+                return;
+            }
+
+            if (stage == 1)
+            {
+                campaignTitle.text = "路口交锋已通过 · 选择一项本领";
+                campaignBody.text = chosenTalent.HasValue
+                    ? SharedRoleInfo.TalentDetails(chosenTalent.Value) + "\n确认后生效，并持续到本轮冒险结束。"
+                    : "三项本领会持续到本轮冒险结束。选定后确认；确认前可以更换。";
+                for (int i = 0; i < talentChoices.Length; i++)
+                {
+                    talentChoices[i].gameObject.SetActive(true);
+                    talentChoices[i].GetComponentInChildren<Text>().text = TalentChoiceName(talentRoles[i]) +
+                        (chosenTalent == talentRoles[i] ? " · 已选" : " · 选择");
+                }
+                campaignConfirm.gameObject.SetActive(true);
+                campaignConfirm.GetComponentInChildren<Text>().text = "确认本领并出发";
+                campaignConfirm.interactable = chosenTalent.HasValue;
+            }
+            else if (stage == 2)
+            {
+                campaignTitle.text = "夺下补给点 · 突破封锁简报";
+                campaignBody.text = flow.CampaignSummary + "\n" + CampaignObjective(3) + " 先选一张牌加入或跳过，再删一张；确认前可更换，也可全留。";
+                for (int i = 0; i < campaignAddChoices.Length; i++) campaignAddChoices[i].gameObject.SetActive(true);
+                campaignSkipAdd.gameObject.SetActive(true);
+                campaignDeckStatus.gameObject.SetActive(true);
+                var deck = flow.CampaignDeck == null ? new List<SCard>() : flow.CampaignDeck.ToList();
+                if (chosenCampaignAdd.HasValue) deck.Add(chosenCampaignAdd.Value);
+                var available = deck.GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
+                var kinds = (SCard[])Enum.GetValues(typeof(SCard));
+                for (int i = 0; i < campaignRemoveChoices.Length; i++)
+                {
+                    bool exists = i < kinds.Length && available.ContainsKey(kinds[i]);
+                    campaignRemoveChoices[i].gameObject.SetActive(exists);
+                    if (!exists) continue;
+                    var choice = campaignRemoveChoices[i];
+                    choice.GetComponentInChildren<Text>().text = SharedRules.CardName(kinds[i]) + " ×" + available[kinds[i]] +
+                        (chosenCampaignRemove == kinds[i] ? " · 已选删除（再点取消）" : " · 删除 1 张");
+                }
+                for (int i = 0; i < campaignAddChoices.Length; i++)
+                {
+                    SCard card = addCards[i];
+                    campaignAddChoices[i].GetComponentInChildren<Text>().text = SharedRules.CardName(card) +
+                        (chosenCampaignAdd == card ? " · 已选加入" : " · 加入牌组");
+                }
+                campaignDeckStatus.text = "加入：" + (chosenCampaignAdd.HasValue ? SharedRules.CardName(chosenCampaignAdd.Value) : "跳过") +
+                    "　　删除：" + (chosenCampaignRemove.HasValue ? SharedRules.CardName(chosenCampaignRemove.Value) : "不删除");
+                campaignConfirm.gameObject.SetActive(true);
+                campaignConfirm.GetComponentInChildren<Text>().text = "确认牌组并出发";
+                campaignConfirm.interactable = true;
+            }
+            else
+            {
+                campaignTitle.text = "突破封锁完成 · 冒险总结";
+                campaignBody.text = flow.CampaignSummary + "\n三关结束。本次的本领与牌组选择已经记录在冒险总结中。";
+                campaignNew.GetComponentInChildren<Text>().text = "开始新冒险";
+            }
+        }
+
+        void SelectCampaignTalent(int index)
+        {
+            if (index < 0 || index >= talentRoles.Length) return;
+            chosenTalent = chosenTalent == talentRoles[index] ? (SRole?)null : talentRoles[index];
+            RenderCampaignUi();
+        }
+
+        void ToggleCampaignAdd(int index)
+        {
+            if (index < 0 || index >= addCards.Length) return;
+            SCard card = addCards[index];
+            chosenCampaignAdd = chosenCampaignAdd == card ? (SCard?)null : card;
+            EnsureCampaignRemovalStillAvailable();
+            RenderCampaignUi();
+        }
+
+        void EnsureCampaignRemovalStillAvailable()
+        {
+            if (!chosenCampaignRemove.HasValue || flow == null || flow.CampaignDeck == null) return;
+            bool available = flow.CampaignDeck.Any(card => card == chosenCampaignRemove.Value) ||
+                chosenCampaignAdd == chosenCampaignRemove;
+            if (!available) chosenCampaignRemove = null;
+        }
+
+        void ToggleCampaignRemove(int index)
+        {
+            var kinds = (SCard[])Enum.GetValues(typeof(SCard));
+            if (index < 0 || index >= kinds.Length) return;
+            chosenCampaignRemove = chosenCampaignRemove == kinds[index] ? (SCard?)null : kinds[index];
+            RenderCampaignUi();
+        }
+
+        void ConfirmCampaignChoice()
+        {
+            if (flow.State.Stage == 1 && chosenTalent.HasValue)
+            {
+                flow.ChooseTalent(chosenTalent.Value);
+                chosenTalent = null;
+                return;
+            }
+            if (flow.State.Stage == 2)
+            {
+                EnsureCampaignRemovalStillAvailable();
+                flow.ChooseDeck(chosenCampaignAdd, chosenCampaignRemove);
+                chosenCampaignAdd = null;
+                chosenCampaignRemove = null;
+            }
+        }
+
+        static string TalentChoiceName(SRole role)
+        {
+            return role == SRole.Archer ? "射手 · " + SharedRoleInfo.TalentName(role) :
+                role == SRole.Vanguard ? "先锋 · " + SharedRoleInfo.TalentName(role) :
+                "术师 · " + SharedRoleInfo.TalentName(role);
+        }
+
+        string CampaignObjective(int stage)
+        {
+            if (stage == 1) return "目标：击败巡兵 C4 与弩手 E4。";
+            if (stage == 2)
+            {
+                string point = flow != null && flow.State != null && flow.State.SupplyPoint.HasValue
+                    ? SharedRules.Coord(flow.State.SupplyPoint.Value) : "补给点";
+                return "目标：夺下 " + point + " 补给点，并守过一次反攻。";
+            }
+            return "首领 D2：12 生命、最多移动 2 格；巡兵 C4、弩手 E4。击败首领即胜；清理侧翼可创造击倒返 AP 的机会。";
+        }
+    }
+}

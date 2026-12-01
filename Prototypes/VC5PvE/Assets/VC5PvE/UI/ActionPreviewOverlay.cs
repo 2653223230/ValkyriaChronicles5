@@ -90,6 +90,17 @@ namespace VC5PvE
             }
             graphic.SetVerticesDirty();
         }
+        public void ShowAimCell(GridPos center)
+        {
+            if(graphic==null)return;
+            foreach(var offset in new[]{new GridPos(0,0),new GridPos(0,1),new GridPos(0,-1),new GridPos(1,0),new GridPos(-1,0)})
+            {
+                var cell=new GridPos(center.X+offset.X,center.Y+offset.Y);
+                if(cell.X<0||cell.X>=7||cell.Y<0||cell.Y>=7)continue;
+                Cell(graphic.Lines,cell,new Color(1f,.66f,.22f),.45f,3);
+            }
+            graphic.SetVerticesDirty();
+        }
         private void Tag(Vector3 world,string text,Color color)
         {
             Vector2 p;RectTransformUtility.ScreenPointToLocalPointInRectangle(root,cameraView.WorldToScreenPoint(world),null,out p);

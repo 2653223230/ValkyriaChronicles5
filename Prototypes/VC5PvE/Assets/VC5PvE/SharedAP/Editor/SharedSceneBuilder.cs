@@ -11,6 +11,14 @@ namespace VC5PvE.SharedAP.Editor
     {
         public const string SourceScenePath = "Assets/VC5PvE/Scenes/ForestRuins.unity";
         public const string ScenePath = "Assets/VC5PvE/SharedAP/Scenes/SharedAP_Qinglan.unity";
+        public const string CampaignScenePath = "Assets/VC5PvE/SharedAP/Scenes/SharedAP_MiniCampaign.unity";
+
+        [MenuItem("VC5PvE/Shared AP/Open Mini Campaign")]
+        public static void OpenCampaign()
+        {
+            EnsureSafeToOpen();
+            EditorSceneManager.OpenScene(CampaignScenePath, OpenSceneMode.Single);
+        }
 
         [MenuItem("VC5PvE/Shared AP/Open Qinglan (independent version)")]
         public static void Open()

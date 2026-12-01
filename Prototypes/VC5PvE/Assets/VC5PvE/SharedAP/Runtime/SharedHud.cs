@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace VC5PvE.SharedAP
 {
     /// <summary>Shared AP presentation. Legacy fields remain available for scene and test compatibility.</summary>
-    public sealed class SharedHud : MonoBehaviour
+    public sealed partial class SharedHud : MonoBehaviour
     {
         SharedBattleController flow;
         public BattleHud Legacy { get; private set; }
@@ -18,9 +18,11 @@ namespace VC5PvE.SharedAP
         Button confirm, cancel, skip;
         RectTransform result;
         Text resultText;
+        Text encounterTitle, encounterObjective;
         string handKey, diagramKey;
         bool rebuilding;
         bool cardCancelQueued;
+        CanvasScaler uiScaler;
         SharedFocusOverlay focusOverlay;
 
         void LateUpdate()
@@ -35,8 +37,8 @@ namespace VC5PvE.SharedAP
             flow=owner;
             var font=owner.UiFont!=null?owner.UiFont:Resources.GetBuiltinResource<Font>("Arial.ttf");
             var canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;
-            var scaler=gameObject.AddComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution=new Vector2(1920,1080);scaler.matchWidthOrHeight=.5f;gameObject.AddComponent<GraphicRaycaster>();
+            uiScaler=gameObject.AddComponent<CanvasScaler>();uiScaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            uiScaler.referenceResolution=new Vector2(1920,1080);uiScaler.matchWidthOrHeight=.5f;gameObject.AddComponent<GraphicRaycaster>();
             var root=(RectTransform)transform;
             Legacy=gameObject.AddComponent<BattleHud>();Legacy.Build(root,font);Legacy.ConfigureParty(owner.UnitSprites);
             Legacy.SelectUnit=flow.ChooseUnit;Legacy.SelectAction=a=>flow.ChooseBasic(a==ActionKind.Move?SActionKind.ShortStep:SActionKind.BasicAttack);
@@ -67,6 +69,7 @@ namespace VC5PvE.SharedAP
             hand.DragCancelled=id=>{if(!rebuilding)cardCancelQueued=true;};hand.CanDrop=flow.CanDropAt;hand.AimOrigin=flow.AimOrigin;
             hand.Hovered=c=>{if(!rebuilding)flow.InspectCard(c.Name);};hand.HoverExited=()=>{if(!rebuilding)flow.InspectCard(null);};
             BuildLeftPanel(root,font);
+            BuildCampaignUi(root,font);
             BattleHud.Panel(root,"Shared hint backing",586,24,850,76,SharedPaper.Paper).GetComponent<Image>().raycastTarget=false;
             operationHint=BattleHud.Label(root,"Current shared operation",604,32,812,62,20,SharedPaper.Ink,font);
             lessonMarker=BattleHud.Panel(root,"Lesson board cue",0,0,136,32,SharedPaper.Paper,SharedPaper.Gold);
@@ -105,8 +108,8 @@ namespace VC5PvE.SharedAP
             sidebar.anchorMin=sidebar.anchorMax=new Vector2(0,1);sidebar.pivot=new Vector2(0,1);
             sidebar.SetAsFirstSibling();sidebar.GetComponent<Image>().raycastTarget=false;
             var mission=BattleHud.Panel(sidebar,"Mission slip",24,22,304,70,SharedPaper.Paper);mission.GetComponent<Image>().raycastTarget=false;
-            var title=BattleHud.Label(mission,"Shared encounter",16,4,270,34,24,SharedPaper.Ink,font);title.text="晴岚炮台";title.verticalOverflow=VerticalWrapMode.Overflow;
-            var caption=BattleHud.Label(mission,"Shared goal",16,40,270,26,16,SharedPaper.Green,font);caption.text="击毁炮座 或 击败三名敌兵";
+            encounterTitle=BattleHud.Label(mission,"Shared encounter",16,4,270,34,24,SharedPaper.Ink,font);encounterTitle.text="晴岚炮台";encounterTitle.verticalOverflow=VerticalWrapMode.Overflow;
+            encounterObjective=BattleHud.Label(mission,"Shared goal",16,40,270,26,16,SharedPaper.Green,font);encounterObjective.text="击毁炮座 或 击败三名敌兵";
             diagram=gameObject.AddComponent<SharedRoleDiagram>();diagram.Build(sidebar,font);
         }
 
@@ -138,7 +141,12 @@ namespace VC5PvE.SharedAP
         public void Render()
         {
             if(!isActiveAndEnabled||Legacy==null||flow==null||!flow.isActiveAndEnabled||flow.State==null)return;
+            if (flow.IsCampaign && campaignApNumber == null) ApplyWatercolorHud();
+            uiScaler.screenMatchMode = flow.IsCampaign ? CanvasScaler.ScreenMatchMode.Expand : CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             var s=flow.State;var actor=s.Find(flow.SelectedId);var previewActor=s.Find(flow.PreviewExecutorId);
+            encounterTitle.text=flow.IsCampaign?(s.Stage==1?"路口交锋":s.Stage==2?"夺下补给点":"突破封锁"):"晴岚炮台";
+            string supplyPoint=s.SupplyPoint.HasValue?SharedRules.Coord(s.SupplyPoint.Value):"补给点";
+            encounterObjective.text=flow.IsCampaign?(s.Stage==1?"击败巡兵 C4 与弩手 E4":s.Stage==2?"占领 "+supplyPoint+" 并守过一次反攻":"击败首领 D2"):"击毁炮座 或 击败三名敌兵";
             if(previewActor==null)previewActor=actor;
             var visual=SharedVisualAdapter.ToBattleState(s);var selected=actor==null?null:visual.FindUnit(actor.Id);
             bool active=s.Phase==SPhase.Player&&!flow.Busy;
@@ -151,7 +159,7 @@ namespace VC5PvE.SharedAP
             if(flow.FocusTutorialActive&&highlighted!=null)highlighted=highlighted.Where(flow.FocusAllowsUnit).ToArray();
             Legacy.PartyPanel.SetSharedExecutors(highlighted);
             Legacy.SetActingUnit(selected);
-            string detailKey=(previewActor==null?"none":previewActor.Id+":"+previewActor.Braced)+"/"+s.Revision+"/"+flow.ShowRoleDetails+"/"+(flow.PreviewExecutorId!=null);
+            string detailKey=(previewActor==null?"none":previewActor.Id+":"+previewActor.Braced)+"/"+s.Revision+"/"+s.Stage+"/"+s.Talent+"/"+flow.ShowRoleDetails+"/"+(flow.PreviewExecutorId!=null);
             if(diagramKey!=detailKey){diagramKey=detailKey;diagram.Render(flow.ShowRoleDetails?previewActor:null,s);}
             string cardKey=string.Join("|",s.Hand.Select(c=>c.Id))+"/"+s.Revision+"/"+flow.PendingCardId+"/"+(previewActor==null?"":previewActor.Id)+"/"+active+"/"+flow.Stage+"/"+flow.ShowRoleDetails+"/"+flow.TutorialStep+"/"+flow.FocusStep;
             if(!flow.IsDragging&&handKey!=cardKey)
@@ -163,7 +171,7 @@ namespace VC5PvE.SharedAP
                         s.Units.FirstOrDefault(u=>u.Player&&u.Alive&&flow.CanExecuteCard(u.Id,c.Id));
                     bool availableAnywhere=s.Units.Any(u=>u.Player&&u.Alive&&flow.CanExecuteCard(u.Id,c.Id));
                     bool usable=flow.Stage==SharedInputStage.Retain||(flow.ShowRoleDetails&&preferred!=null?flow.CanExecuteCard(preferred.Id,c.Id):availableAnywhere);
-                    return new CardHandView.Presentation{Id=c.Id,Name=SharedRules.CardName(c.Kind),Cost=SharedRules.Cost(c.Kind),
+                    return new CardHandView.Presentation{Id=c.Id,Name=SharedRules.CardName(c.Kind),Cost=SharedRules.Cost(c.Kind),WatercolorMotif=c.Kind.ToString(),
                         UserLabel=c.Id==flow.TutorialFocusCardId&&flow.PendingCardId==null?"拖给术师":flow.Stage==SharedInputStage.Retain?"待选弃牌":flow.ShowRoleDetails&&usable&&executor!=null?executor.Name+"可执行":availableAnywhere?"":"当前无合法执行者",
                         Description=SharedRules.CardText(c.Kind),Usable=usable&&flow.FocusAllowsCard(c.Id),Draggable=availableAnywhere&&flow.FocusAllowsCard(c.Id)};
                 }).ToList(),flow.Stage==SharedInputStage.Retain?null:flow.PendingCardId,active);
@@ -177,11 +185,13 @@ namespace VC5PvE.SharedAP
             else if(flow.FocusTutorialActive)
                 foreach(var input in Legacy.HandRoot.GetComponentsInChildren<CardDragInput>())
                     input.SetInteractionEnabled(active&&flow.FocusAllowsCard(input.CardId));
-            apText.text="全队共享 AP     "+s.Ap+" / 6";
+            apText.text=flow.IsCampaign?"全队共享 AP":"全队共享 AP     "+s.Ap+" / 6";
+            if(flow.IsCampaign) campaignApNumber.text=s.Ap+" / 6";
             for(int i=0;i<apPips.Length;i++)apPips[i].color=i>=s.Ap?SharedPaper.Edge:
+                flow.IsCampaign?(flow.PreviewApCost>0&&i>=flow.PreviewApRemaining?CampaignPreviewPip:CampaignGold):
                 flow.PreviewApCost>0&&i>=flow.PreviewApRemaining?SharedPaper.Gold:SharedPaper.Green;
             apPreview.text=flow.PreviewApCost>0?"拖牌预览 −"+flow.PreviewApCost+" AP  ·  剩余 "+flow.PreviewApRemaining:
-                flow.Preview!=null&&flow.Preview.Valid?"行动后剩余 "+(flow.Preview.After==null?s.Ap:flow.Preview.After.Ap):"本轮剩余 "+s.Ap;
+                flow.Preview!=null&&flow.Preview.Valid?"行动后剩余 "+(flow.Preview.After==null?s.Ap:flow.Preview.After.Ap):flow.IsCampaign?"":"本轮剩余 "+s.Ap;
             statusText.text=flow.Stage==SharedInputStage.Retain?"弃 "+flow.DiscardIds.Count+" · 留 "+(s.Hand.Count-flow.DiscardIds.Count)+" · 下轮补 "+Mathf.Max(0,5-s.Hand.Count+flow.DiscardIds.Count)+" 张":
                 "第 "+s.Round+" 回合"+(flow.Busy?" · 行动演出中":" · 我方行动");
             confirm.gameObject.SetActive(active);cancel.gameObject.SetActive(active&&(flow.Stage!=SharedInputStage.Idle||flow.PendingCardId!=null));
@@ -190,7 +200,8 @@ namespace VC5PvE.SharedAP
             if(active&&flow.ActionMenuVisible)Legacy.HideActions();
             Legacy.HideActions();
             string actorText=previewActor==null?"点击卡牌查看合法执行队员；可直接把卡拖给队员。":previewActor.Name+" · "+WeaponLine(previewActor);
-            Legacy.SetPresentationCopy("共享 AP · 晴岚炮台    第 "+s.Round+" 回合    全队 AP "+s.Ap+" / 6",flow.Hint,
+            string encounter=flow.IsCampaign?(s.Stage==1?"路口交锋":s.Stage==2?"夺下补给点":"突破封锁"):"晴岚炮台";
+            Legacy.SetPresentationCopy("共享 AP · "+encounter+"    第 "+s.Round+" 回合    全队 AP "+s.Ap+" / 6",flow.Hint,
                 flow.Preview==null?"":"行动预览\n"+(flow.Preview.Valid?flow.Preview.Summary:flow.Preview.Reason),
                 previewActor==null?"":SharedRoleInfo.Skill(previewActor),actorText);
             string lesson=flow.TutorialText;
@@ -206,12 +217,16 @@ namespace VC5PvE.SharedAP
             if(active && flow.TutorialStep>0&&!flow.FocusTutorialActive)
                 operationHint.text=flow.TutorialStep+" / 9    "+operationHint.text;
             if(flow.FocusTutorialActive)operationHint.text=flow.FocusChapter;
+            if(flow.IsCampaign&&!string.IsNullOrEmpty(flow.LastSummary)&&
+                (flow.LastSummary.Contains("接应")||flow.LastSummary.Contains("开路")||flow.LastSummary.Contains("余波")||flow.LastSummary.Contains("乘胜追击")))
+                operationHint.text=flow.LastSummary;
             ShowLessonMarker(active);
-            skip.gameObject.SetActive(flow.Teaching);skip.interactable=active&&!flow.FocusExitOpen&&string.IsNullOrEmpty(flow.FocusRecoveryReason);
-            bool done=!flow.Busy&&(s.Phase==SPhase.Won||s.Phase==SPhase.Lost);result.gameObject.SetActive(done);
+            skip.gameObject.SetActive(flow.Teaching&&!flow.IsCampaign);skip.interactable=active&&!flow.FocusExitOpen&&string.IsNullOrEmpty(flow.FocusRecoveryReason);
+            bool done=!flow.Busy&&(s.Phase==SPhase.Won||s.Phase==SPhase.Lost);result.gameObject.SetActive(done&&!flow.IsCampaign);
             resultText.text=(s.Phase==SPhase.Won?flow.VictoryReason+" · 胜利":"小队倒下 · 挑战结束")+"\n\n晴岚炮台 · 第 "+s.Round+" 回合\n"+
                 (s.Phase==SPhase.Won?"晴岚炮台作战完成。":"调整站位和用牌顺序，再试一次。");
             if(done)result.SetAsLastSibling();
+            RenderCampaignUi();
         }
         void ShowLessonMarker(bool active)
         {

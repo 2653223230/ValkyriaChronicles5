@@ -19,12 +19,14 @@ namespace VC5PvE
         private readonly List<Row> rows = new List<Row>();
         private Sprite[] sprites;
         private bool sharedCompactLayout;
+        private bool watercolorLayout;
         private sealed class Row
         {
             public RectTransform root, hp; public Image portrait, backing, stripe;
             public Text name, role, health, exhausted; public Button button;
             public readonly List<GameObject> ap = new List<GameObject>();
             public Image[] borders; public string id;
+            public Color roleAccent;
         }
         public void Build(RectTransform parent, Font font)
         {
@@ -66,7 +68,7 @@ namespace VC5PvE
         /// <summary>Opt-in wider rows for the shared AP HUD; the personal AP panel keeps its original layout.</summary>
         public void ConfigureSharedLayout(float width)
         {
-            sharedCompactLayout=true;
+            sharedCompactLayout=true;watercolorLayout=false;
             var panel=(RectTransform)transform.Find("Party panel");
             if(panel!=null){panel.sizeDelta=new Vector2(width,340);panel.GetComponent<Image>().enabled=false;panel.Find("Party title").gameObject.SetActive(false);}
             for(int i=0;i<rows.Count;i++)
@@ -94,6 +96,51 @@ namespace VC5PvE
                 row.exhausted.rectTransform.anchoredPosition=new Vector2(72,-64);row.exhausted.rectTransform.sizeDelta=new Vector2(width-96,18);
             }
         }
+        /// <summary>Approved warm-watercolor three-row layout for the 1920x1080 shared AP canvas.</summary>
+        public void ConfigureWatercolorLayout()
+        {
+            sharedCompactLayout=true;watercolorLayout=true;
+            var own=(RectTransform)transform;
+            own.anchorMin=own.anchorMax=new Vector2(0,1);own.pivot=new Vector2(0,1);
+            own.anchoredPosition=new Vector2(27,-136.5f);own.sizeDelta=new Vector2(348,273);
+
+            var panel=transform.Find("Party panel") as RectTransform;
+            if(panel!=null)
+            {
+                panel.anchorMin=panel.anchorMax=new Vector2(0,1);panel.pivot=new Vector2(0,1);
+                panel.anchoredPosition=Vector2.zero;panel.sizeDelta=new Vector2(348,273);
+                var image=panel.GetComponent<Image>();if(image!=null)image.enabled=false;
+                var title=panel.Find("Party title");if(title!=null)title.gameObject.SetActive(false);
+            }
+
+            const float rowWidth=348f,rowHeight=87f,rowStep=93f;
+            for(int i=0;i<rows.Count;i++)
+            {
+                var row=rows[i];
+                row.root.anchoredPosition=new Vector2(0,-i*rowStep);row.root.sizeDelta=new Vector2(rowWidth,rowHeight);
+                var top=row.root.Find("Top border") as RectTransform;
+                var bottom=row.root.Find("Bottom border") as RectTransform;
+                var left=row.root.Find("Left border") as RectTransform;
+                var right=row.root.Find("Right border") as RectTransform;
+                if(top!=null)top.sizeDelta=new Vector2(rowWidth,2);
+                if(bottom!=null){bottom.anchoredPosition=new Vector2(0,-(rowHeight-2));bottom.sizeDelta=new Vector2(rowWidth,2);}
+                if(left!=null)left.sizeDelta=new Vector2(6,rowHeight);
+                if(right!=null){right.anchoredPosition=new Vector2(rowWidth-2,0);right.sizeDelta=new Vector2(2,rowHeight);}
+
+                var crop=row.root.Find("Portrait crop") as RectTransform;
+                if(crop!=null){crop.anchoredPosition=new Vector2(12,-7.5f);crop.sizeDelta=new Vector2(70.5f,70.5f);}
+                row.stripe.rectTransform.anchoredPosition=new Vector2(6,0);row.stripe.rectTransform.sizeDelta=new Vector2(3,87);
+                row.name.rectTransform.anchoredPosition=new Vector2(94.5f,-3);row.name.rectTransform.sizeDelta=new Vector2(165,36);row.name.fontSize=29;
+                row.health.rectTransform.anchoredPosition=new Vector2(274.5f,-9);row.health.rectTransform.sizeDelta=new Vector2(63,24);row.health.fontSize=20;
+                var track=row.root.Find("HP track") as RectTransform;
+                if(track!=null){track.anchoredPosition=new Vector2(94.5f,-58.5f);track.sizeDelta=new Vector2(235.5f,4.5f);}
+                row.hp.anchoredPosition=new Vector2(94.5f,-58.5f);row.hp.sizeDelta=new Vector2(235.5f,4.5f);
+                row.role.rectTransform.anchoredPosition=new Vector2(94.5f,-34.5f);row.role.rectTransform.sizeDelta=new Vector2(252,24);row.role.fontSize=18;
+                row.exhausted.rectTransform.anchoredPosition=new Vector2(94.5f,-64.5f);row.exhausted.rectTransform.sizeDelta=new Vector2(252,20);row.exhausted.fontSize=15;
+                var apLabel=row.root.Find("AP label");if(apLabel!=null)apLabel.gameObject.SetActive(false);
+                foreach(var ap in row.ap)ap.SetActive(false);
+            }
+        }
         /// <summary>Highlights valid card executors in the shared AP presentation only.</summary>
         public void SetSharedExecutors(System.Collections.Generic.IEnumerable<string> ids)
         {
@@ -101,8 +148,18 @@ namespace VC5PvE
             foreach(var row in rows)
             {
                 if(string.IsNullOrEmpty(row.id))continue;
-                var color=valid.Contains(row.id)?SharedPaper.Gold:SharedPaper.Edge;
-                foreach(var border in row.borders)if(border!=null)border.color=color;
+                if(watercolorLayout)
+                {
+                    bool legal=valid.Contains(row.id);
+                    for(int i=0;i<row.borders.Length;i++)
+                        if(i!=2&&row.borders[i]!=null)row.borders[i].color=legal?SharedPaper.Gold:Color.clear;
+                    if(row.borders.Length>2&&row.borders[2]!=null)row.borders[2].color=row.roleAccent;
+                }
+                else
+                {
+                    var color=valid.Contains(row.id)?SharedPaper.Gold:SharedPaper.Edge;
+                    foreach(var border in row.borders)if(border!=null)border.color=color;
+                }
             }
         }
         public string UnitAtScreen(Vector2 screenPosition)
@@ -141,23 +198,51 @@ namespace VC5PvE
             foreach(var u in state.Units)
             {
                 if(u.Team!=Team.Player||i>=rows.Count)continue;var row=rows[i++];
-                row.backing.color=SharedPaper.Paper;row.stripe.color=SharedPaper.Gold;
-                row.name.color=SharedPaper.Ink;row.health.color=SharedPaper.Ink;
-                row.role.color=SharedPaper.Green;row.exhausted.color=SharedPaper.Green;
-                row.name.text=name(u.Id);row.role.text=weapon(u.Id);row.role.fontSize=14;
+                row.backing.color=watercolorLayout?new Color32(255,245,226,255):SharedPaper.Paper;row.stripe.color=SharedPaper.Gold;
+                bool chosen=selected!=null&&selected.Id==u.Id;
+                row.name.color=chosen?SharedPaper.Gold:SharedPaper.Ink;row.health.color=SharedPaper.Ink;
+                var roleColor=watercolorLayout?RoleAccent(u.Role):SharedPaper.Green;
+                row.roleAccent=roleColor;
+                row.role.color=watercolorLayout?new Color32(94,67,49,255):SharedPaper.Green;
+                row.exhausted.color=watercolorLayout?new Color32(94,67,49,255):SharedPaper.Green;
+                if(watercolorLayout)
+                {
+                    foreach(var border in row.borders)if(border!=null)border.color=Color.clear;
+                    if(row.borders.Length>2&&row.borders[2]!=null)row.borders[2].color=roleColor;
+                    var track=row.root.Find("HP track");var trackImage=track==null?null:track.GetComponent<Image>();
+                    if(trackImage!=null)trackImage.color=Color.clear;
+                }
+                row.name.text=name(u.Id);row.role.text=weapon(u.Id);row.role.fontSize=watercolorLayout?18:14;
                 row.root.Find("AP label").gameObject.SetActive(false);
                 foreach(var ap in row.ap)ap.SetActive(false);
-                row.exhausted.rectTransform.anchoredPosition=sharedCompactLayout?new Vector2(72,-64):new Vector2(101,-96);
-                row.exhausted.rectTransform.sizeDelta=sharedCompactLayout?new Vector2(row.root.sizeDelta.x-96,18):new Vector2(166,24);
+                row.exhausted.rectTransform.anchoredPosition=watercolorLayout?new Vector2(94.5f,-64.5f):sharedCompactLayout?new Vector2(72,-64):new Vector2(101,-96);
+                row.exhausted.rectTransform.sizeDelta=watercolorLayout?new Vector2(252,20):sharedCompactLayout?new Vector2(row.root.sizeDelta.x-96,18):new Vector2(166,24);
+                if(watercolorLayout)row.exhausted.fontSize=15;
                 row.exhausted.text=u.IsAlive?status(u.Id):"已倒下";
-                row.health.rectTransform.anchoredPosition=sharedCompactLayout?new Vector2(row.root.sizeDelta.x-92,-8):new Vector2(101,-58);
-                row.health.rectTransform.sizeDelta=sharedCompactLayout?new Vector2(66,16):new Vector2(163,18);
-                row.health.text=u.Hp+" / "+u.MaxHp+(u.Shield>0?"   盾 "+u.Shield:"");
+                row.health.rectTransform.anchoredPosition=watercolorLayout?new Vector2(274.5f,-9):sharedCompactLayout?new Vector2(row.root.sizeDelta.x-92,-8):new Vector2(101,-58);
+                row.health.rectTransform.sizeDelta=watercolorLayout?new Vector2(63,24):sharedCompactLayout?new Vector2(66,16):new Vector2(163,18);
+                if(watercolorLayout)row.health.fontSize=20;
+                row.health.text=u.Hp+" / "+u.MaxHp+(u.Shield>0&&!watercolorLayout?"   盾 "+u.Shield:"");
                 if(sharedCompactLayout)
                 {
                     float ratio=u.MaxHp>0?Mathf.Clamp01((float)u.Hp/u.MaxHp):0;
-                    row.hp.sizeDelta=new Vector2((row.root.sizeDelta.x-80)*ratio,4);
+                    var track=row.root.Find("HP track") as RectTransform;
+                    float trackWidth=track!=null?track.sizeDelta.x:row.root.sizeDelta.x-80;
+                    row.hp.sizeDelta=new Vector2(trackWidth*ratio,watercolorLayout?4.5f:row.hp.sizeDelta.y);
+                    if(watercolorLayout)row.hp.GetComponent<Image>().color=new Color32(132,155,128,255);
                 }
             }
-        }    }
+        }
+        private static Color RoleAccent(UnitRole role)
+        {
+            switch(role)
+            {
+                case UnitRole.Warrior:return new Color32(182,94,63,255);
+                case UnitRole.Shooter:return new Color32(141,113,80,255);
+                case UnitRole.Mage:return new Color32(119,118,158,255);
+                case UnitRole.Support:return new Color32(141,113,80,255);
+                default:return SharedPaper.Green;
+            }
+        }
+    }
 }
