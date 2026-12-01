@@ -39,7 +39,7 @@ namespace VC5PvE.SharedAP
                     MaxAp = 0,
                     Attack = SharedRules.WeaponDamage(unit) + (unit.Role == SRole.Archer && unit.Braced ? 2 : 0),
                     AttackRange = SharedRules.WeaponRange(unit),
-                    MoveSteps = 2,
+                    MoveSteps = unit.MoveAllowance > 0 ? unit.MoveAllowance : 2,
                     AttackUsed = unit.AttackUsed,
                     Shield = unit.Shield,
                     IsFacility = unit.Role == SRole.Cannon,

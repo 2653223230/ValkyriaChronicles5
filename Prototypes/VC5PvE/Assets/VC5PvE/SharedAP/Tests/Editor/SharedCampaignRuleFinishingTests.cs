@@ -8,10 +8,34 @@ namespace VC5PvE.SharedAP.Tests
         static SState StageTwo()
         {
             var state = SharedCampaign.CreateStage(2, 23, null, null);
-            state.Obstacles.Clear();
             state.Find("patrol").Hp = 0;
             state.Find("crossbow").Hp = 0;
             state.Find("guard").Hp = 0;
+            return state;
+        }
+
+        static SUnit AddRaider(SState state, string id, SRole role, SPos position, int hp, int move, int damage)
+        {
+            var unit = new SUnit
+            {
+                Id = id, Role = role, Name = id, Player = false,
+                Hp = hp, MaxHp = hp, Position = position,
+                MoveAllowance = move, DamageOverride = damage
+            };
+            state.Units.Add(unit);
+            return unit;
+        }
+
+        static SState TowerApproach(int raiderHp)
+        {
+            var state = StageTwo();
+            state.CounterattackStarted = true;
+            state.SupplyClaimed = true;
+            state.ReinforcementsEntered = true;
+            state.Find("archer").Position = state.TowerPosition.Value;
+            state.Find("vanguard").Position = state.SupplyPoint.Value;
+            state.Find("mage").Position = new SPos(4, 3);
+            AddRaider(state, "light1", SRole.Patrol, new SPos(3, 3), raiderHp, 2, 2);
             return state;
         }
 
@@ -44,58 +68,49 @@ namespace VC5PvE.SharedAP.Tests
         [Test]
         public void TowerInterruptsMovementAtImpactCellAndKillsBeforeAnyFurtherMovement()
         {
-            var state = StageTwo();
-            state.CounterattackStarted = true;
-            var towerPosition = state.TowerPosition.Value;
-            var impactPosition = new SPos(towerPosition.X - 3, towerPosition.Y);
-            state.Find("archer").Position = towerPosition;
-            state.Find("guard").Position = new SPos(towerPosition.X - 4, towerPosition.Y);
-            state.Find("vanguard").Position = new SPos(towerPosition.X - 2, towerPosition.Y);
-            state.Find("mage").Position = new SPos(0, 6);
-            state.Find("guard").Hp = 2;
+            var state = TowerApproach(2);
+            var raider = state.Find("light1");
+            var impactPosition = new SPos(3, 2);
 
             var preview = SharedRules.EnemyPreview(state);
-            var approach = preview.Steps.First(step => step.Action.ActorId == "guard");
+            var approach = preview.Steps.First(step => step.Action.ActorId == raider.Id);
             var tower = preview.Steps.First(step => step.Action.CardId == "tower-intercept");
 
-            Assert.AreEqual("guard", approach.Action.ActorId);
-            Assert.AreEqual(impactPosition, approach.After.Find("guard").Position);
-            Assert.AreEqual(2, approach.After.Find("guard").Hp);
+            Assert.AreEqual(raider.Id, approach.Action.ActorId);
+            Assert.AreEqual(impactPosition, approach.After.Find(raider.Id).Position);
+            Assert.AreEqual(2, approach.After.Find(raider.Id).Hp);
             Assert.AreEqual(2, approach.Path.Count);
             Assert.AreEqual("archer", tower.Action.ActorId);
-            Assert.AreEqual("guard", tower.Action.TargetId);
-            Assert.AreEqual(0, tower.After.Find("guard").Hp);
+            Assert.AreEqual(raider.Id, tower.Action.TargetId);
+            Assert.AreEqual(0, tower.After.Find(raider.Id).Hp);
             Assert.IsTrue(tower.Summary.Contains("箭塔迎击"));
         }
 
         [Test]
         public void SurvivingTowerTargetContinuesItsPathAndEnemyTurnMatchesPreview()
         {
-            var state = StageTwo();
-            state.CounterattackStarted = true;
-            var towerPosition = state.TowerPosition.Value;
-            var impactPosition = new SPos(towerPosition.X - 3, towerPosition.Y);
-            state.Find("archer").Position = towerPosition;
-            state.Find("guard").Position = new SPos(towerPosition.X - 4, towerPosition.Y);
-            state.Find("vanguard").Position = new SPos(towerPosition.X - 2, towerPosition.Y);
-            state.Find("mage").Position = new SPos(0, 6);
-            state.Find("guard").Hp = 5;
+            var state = TowerApproach(4);
+            var raider = state.Find("light1");
+            var impactPosition = new SPos(3, 2);
 
             var preview = SharedRules.EnemyPreview(state);
             var previewSteps = preview.Steps.ToArray();
             var turn = SharedRules.EndTurn(state, null);
             var tower = turn.Steps.First(step => step.Action.CardId == "tower-intercept");
-            var attack = turn.Steps.Last(step => step.Action.ActorId == "guard");
+            var attack = turn.Steps.Last(step => step.Action.ActorId == raider.Id);
 
-            Assert.AreEqual(impactPosition, attack.After.Find("guard").Position);
-            Assert.AreEqual(3, tower.After.Find("guard").Hp);
-            Assert.AreEqual(3, attack.Before.Find("vanguard").Hp - attack.After.Find("vanguard").Hp);
+            Assert.AreEqual(impactPosition, tower.Before.Find(raider.Id).Position);
+            Assert.AreEqual(new SPos(3, 1), attack.After.Find(raider.Id).Position, "轻装兵在 D3 被迎击后继续向 F1 走到 D2");
+            Assert.AreEqual(2, attack.After.Find(raider.Id).Hp);
+            Assert.AreEqual(2, tower.After.Find(raider.Id).Hp);
+            Assert.AreEqual(0, attack.Before.Find("vanguard").Hp - attack.After.Find("vanguard").Hp);
+            Assert.AreEqual(2, attack.Path.Count);
             Assert.AreEqual(previewSteps.Length, turn.Steps.Count);
             for (var i = 0; i < previewSteps.Length; i++)
             {
                 Assert.AreEqual(previewSteps[i].Action.ActorId, turn.Steps[i].Action.ActorId);
                 Assert.AreEqual(previewSteps[i].Action.TargetId, turn.Steps[i].Action.TargetId);
-                Assert.AreEqual(previewSteps[i].After.Find("guard").Hp, turn.Steps[i].After.Find("guard").Hp);
+                Assert.AreEqual(previewSteps[i].After.Find(raider.Id)?.Hp, turn.Steps[i].After.Find(raider.Id)?.Hp);
             }
         }
 
@@ -103,22 +118,44 @@ namespace VC5PvE.SharedAP.Tests
         public void SupplyPointCanBeLostAndCapturedAgainAfterCounterattackStarts()
         {
             var state = StageTwo();
-            state.Find("patrol").Hp = 4;
+            state.SupplyClaimed = true;
+            state.CounterattackStarted = true;
             var supplyPoint = state.SupplyPoint.Value;
-            state.Find("patrol").Position = new SPos(supplyPoint.X - 1, supplyPoint.Y);
-            state.Find("vanguard").Position = state.SupplyPoint.Value;
-            state.Find("vanguard").Hp = 1;
+            state.ReinforcementsEntered = true;
+            var raider = AddRaider(state, "light1", SRole.Patrol, supplyPoint, 3, 2, 2);
+            state.Find("vanguard").Position = new SPos(supplyPoint.X - 1, supplyPoint.Y);
+            state.Find("archer").Position = new SPos(0, 5);
             state.Find("mage").Position = new SPos(0, 6);
 
-            var lost = SharedRules.EndTurn(state, null);
-            Assert.IsTrue(lost.Valid, lost.Reason);
-            Assert.AreNotEqual(SPhase.Won, state.Phase);
-            Assert.IsTrue(state.CounterattackStarted);
+            var warning = SharedRules.EndTurn(state, null);
+            Assert.IsTrue(warning.Valid, warning.Reason);
+            Assert.AreEqual(1, state.SupplyBreachCount);
+            Assert.AreNotEqual(SPhase.Lost, state.Phase);
 
-            state.Find("mage").Position = state.SupplyPoint.Value;
-            var reclaimed = SharedRules.EndTurn(state, null);
+            var skill = state.Hand.First(card => card.Kind == SCard.Skill);
+            var push = SharedRules.Apply(state, new SAction
+            {
+                Kind = SActionKind.Card, ActorId = "vanguard", CardId = skill.Id, TargetId = raider.Id
+            });
+            Assert.IsTrue(push.Valid, push.Reason);
+            Assert.AreNotEqual(supplyPoint, state.Find(raider.Id).Position);
+            Assert.AreNotEqual(SPhase.Won, state.Phase, "夺回补给点仍需清除援军");
 
-            Assert.IsTrue(reclaimed.Valid, reclaimed.Reason);
+            var reclaim = SharedRules.Apply(state, new SAction
+            {
+                Kind = SActionKind.ShortStep, ActorId = "vanguard", Destination = supplyPoint
+            });
+            Assert.IsTrue(reclaim.Valid, reclaim.Reason);
+            Assert.AreEqual(supplyPoint, state.Find("vanguard").Position);
+            Assert.AreNotEqual(SPhase.Won, state.Phase, "夺回时援军仍存活");
+
+            var attackCard = new SCardInstance { Id = "capture-test-attack", Kind = SCard.Attack };
+            state.Hand.Add(attackCard);
+            var finish = SharedRules.Apply(state, new SAction
+            {
+                Kind = SActionKind.Card, ActorId = "vanguard", CardId = attackCard.Id, TargetId = raider.Id
+            });
+            Assert.IsTrue(finish.Valid, finish.Reason);
             Assert.AreEqual(SPhase.Won, state.Phase);
         }
 
@@ -141,6 +178,9 @@ namespace VC5PvE.SharedAP.Tests
         public void ClearingEnemiesWinsWhenAPlayerAlreadyHoldsTheSupplyPoint()
         {
             var state = StageTwo();
+            state.SupplyClaimed = true;
+            state.CounterattackStarted = true;
+            state.ReinforcementsEntered = true;
             var supplyPoint = state.SupplyPoint.Value;
             state.Find("vanguard").Position = new SPos(supplyPoint.X - 1, supplyPoint.Y);
 

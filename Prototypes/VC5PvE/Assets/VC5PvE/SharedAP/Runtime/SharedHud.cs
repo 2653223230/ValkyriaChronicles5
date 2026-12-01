@@ -146,7 +146,17 @@ namespace VC5PvE.SharedAP
             var s=flow.State;var actor=s.Find(flow.SelectedId);var previewActor=s.Find(flow.PreviewExecutorId);
             encounterTitle.text=flow.IsCampaign?(s.Stage==1?"路口交锋":s.Stage==2?"夺下补给点":"突破封锁"):"晴岚炮台";
             string supplyPoint=s.SupplyPoint.HasValue?SharedRules.Coord(s.SupplyPoint.Value):"补给点";
-            encounterObjective.text=flow.IsCampaign?(s.Stage==1?"击败巡兵 C4 与弩手 E4":s.Stage==2?"占领 "+supplyPoint+" 并守过一次反攻":"击败首领 D2"):"击毁炮座 或 击败三名敌兵";
+            if(flow.IsCampaign&&s.Stage==2)
+            {
+                int reinforcementsAlive=s.Units.Count(unit=>!unit.Player&&unit.Alive&&
+                    (unit.Id=="light1"||unit.Id=="assault1"||unit.Id=="crossbow2"));
+                encounterObjective.text=s.SupplyBreachCount>0?"告急 · 反夺 "+supplyPoint
+                    :!s.CounterattackStarted?"清守军并占 "+supplyPoint
+                    :!s.ReinforcementsEntered?"守住 "+supplyPoint+" · 布防一回合"
+                    :"守住 "+supplyPoint+" · 援军 "+reinforcementsAlive+"/3";
+            }
+            else encounterObjective.text=flow.IsCampaign?(s.Stage==1?"击败巡兵 C4 与弩手 E4":s.Stage==3?"击败首领 D2":""):
+                "击毁炮座 或 击败三名敌兵";
             if(previewActor==null)previewActor=actor;
             var visual=SharedVisualAdapter.ToBattleState(s);var selected=actor==null?null:visual.FindUnit(actor.Id);
             bool active=s.Phase==SPhase.Player&&!flow.Busy;

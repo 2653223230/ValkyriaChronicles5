@@ -8,19 +8,23 @@ namespace VC5PvE.SharedAP
 {
     public sealed partial class SharedHud
     {
-        RectTransform campaignIntro, campaignScreen;
+        RectTransform campaignIntro, campaignScreen, campaignMedkitPanel;
         Font campaignFont;
         Text campaignIntroBody, campaignTitle, campaignBody, campaignDeckStatus;
         readonly Button[] talentChoices = new Button[3];
         readonly Button[] campaignAddChoices = new Button[2];
         Button[] campaignRemoveChoices;
         Button campaignSkipAdd, campaignConfirm, campaignRetry, campaignNew;
+        Text campaignMedkitTitle, campaignMedkitHint;
+        Button campaignMedkitUse;
+        readonly Button[] campaignMedkitTargets = new Button[4];
         readonly SRole[] talentRoles = { SRole.Archer, SRole.Vanguard, SRole.Mage };
         readonly SCard[] addCards = { SCard.Pursuit, SCard.Dash };
         SRole? chosenTalent;
         SCard? chosenCampaignAdd, chosenCampaignRemove;
         int introRunNumber = int.MinValue;
-        bool introDismissed, introCollapsed;
+        bool introDismissed, introCollapsed, campaignMedkitSelecting;
+        int medkitSelectionStage = int.MinValue;
         Text campaignApNumber;
         static readonly Color32 CampaignPaper = new Color32(255,245,226,255);
         static readonly Color32 CampaignGreen = new Color32(53,73,66,255);
@@ -50,6 +54,7 @@ namespace VC5PvE.SharedAP
             SetCampaignText(encounterObjective,13,37,207,21,14,new Color32(245,222,172,255));
             Legacy.PartyPanel.ConfigureWatercolorLayout();
             SetCampaignRect(campaignIntro,18,283,222,82);
+            SetCampaignRect(campaignMedkitPanel,18,88,222,82);
             var rolePanel = transform.Find("Shared role information/Role diagram") as RectTransform;
             if(rolePanel!=null) rolePanel.anchoredPosition = new Vector2(27,-424.5f);
 
@@ -127,6 +132,20 @@ namespace VC5PvE.SharedAP
             collapse.interactable = true;
             skipIntro.interactable = true;
 
+            campaignMedkitPanel = BattleHud.Panel(root, "Campaign medkit panel", 24, 410, 332, 122, SharedPaper.Paper, SharedPaper.Edge);
+            campaignMedkitTitle = BattleHud.Label(campaignMedkitPanel, "Campaign medkit title", 12, 7, 308, 24, 15, SharedPaper.Green, font);
+            campaignMedkitHint = BattleHud.Label(campaignMedkitPanel, "Campaign medkit instructions", 12, 31, 308, 40, 13, SharedPaper.Ink, font);
+            campaignMedkitHint.verticalOverflow = VerticalWrapMode.Overflow;
+            campaignMedkitUse = BattleHud.ButtonAt(campaignMedkitPanel, "军需药箱", 12, 76, 308, 38, font, ToggleCampaignMedkitSelection);
+            campaignMedkitUse.GetComponentInChildren<Text>().text = "使用军需药箱";
+            for (int i = 0; i < campaignMedkitTargets.Length; i++)
+            {
+                int index = i;
+                campaignMedkitTargets[i] = BattleHud.ButtonAt(campaignMedkitPanel, "Medkit target slot " + i,
+                    12, 74 + i * 38, 308, 34, font, () => UseCampaignMedkitTarget(index));
+            }
+            campaignMedkitPanel.gameObject.SetActive(false);
+
             campaignScreen = BattleHud.Panel(root, "Campaign intermission", 460, 116, 1000, 824, SharedPaper.Paper, SharedPaper.Edge);
             campaignTitle = BattleHud.Label(campaignScreen, "Campaign screen title", 34, 22, 932, 54, 32, SharedPaper.Green, font);
             campaignBody = BattleHud.Label(campaignScreen, "Campaign screen details", 34, 82, 932, 92, 19, SharedPaper.Ink, font);
@@ -200,6 +219,7 @@ namespace VC5PvE.SharedAP
             if (!campaign)
             {
                 campaignIntro.gameObject.SetActive(false);
+                campaignMedkitPanel.gameObject.SetActive(false);
                 campaignScreen.gameObject.SetActive(false);
                 return;
             }
@@ -212,6 +232,11 @@ namespace VC5PvE.SharedAP
             }
 
             var state = flow.State;
+            if (medkitSelectionStage != state.Stage)
+            {
+                medkitSelectionStage = state.Stage;
+                campaignMedkitSelecting = false;
+            }
             bool won = state.Phase == SPhase.Won;
             bool lost = state.Phase == SPhase.Lost;
             bool showIntro = state.Stage == 1 && state.Phase == SPhase.Player && !introDismissed && !flow.ShowRoleDetails;
@@ -234,6 +259,8 @@ namespace VC5PvE.SharedAP
                 if (button != null) button.GetComponentInChildren<Text>().text = "收起提示";
             }
 
+            RenderCampaignMedkit(state);
+
             bool screen = !flow.Busy && (lost || won);
             campaignScreen.gameObject.SetActive(screen);
             if (!screen) return;
@@ -251,7 +278,11 @@ namespace VC5PvE.SharedAP
             if (lost)
             {
                 campaignTitle.text = "第 " + stage + " 关 · 挑战未完成";
-                campaignBody.text = flow.CampaignSummary + "\n" + CampaignObjective(stage) + "\n小队全员倒下。重试从本关开局重来，并保留已选本领与牌组。";
+                string loss = stage == 2 && state.SupplyBreachCount >= 2
+                    ? "据点连续两次失守。" : "小队全员倒下。";
+                campaignBody.text = flow.CampaignSummary + "\n" + CampaignObjective(stage) +
+                    (stage == 2 ? "\n" + SupplyDefenseSummary(state) : string.Empty) +
+                    "\n" + loss + "重试从本关开局快照重来，并保留已选本领与牌组。";
                 campaignNew.GetComponentInChildren<Text>().text = "新冒险";
                 return;
             }
@@ -274,8 +305,9 @@ namespace VC5PvE.SharedAP
             }
             else if (stage == 2)
             {
-                campaignTitle.text = "夺下补给点 · 突破封锁简报";
-                campaignBody.text = flow.CampaignSummary + "\n" + CampaignObjective(3) + " 先选一张牌加入或跳过，再删一张；确认前可更换，也可全留。";
+                campaignTitle.text = "补给点已守住 · 突破封锁简报";
+                campaignBody.text = flow.CampaignSummary + "\n" + SupplyDefenseSummary(state) +
+                    "\n" + CampaignObjective(3) + " 先选一张牌加入或跳过，再删一张；确认前可更换，也可全留。";
                 for (int i = 0; i < campaignAddChoices.Length; i++) campaignAddChoices[i].gameObject.SetActive(true);
                 campaignSkipAdd.gameObject.SetActive(true);
                 campaignDeckStatus.gameObject.SetActive(true);
@@ -307,10 +339,107 @@ namespace VC5PvE.SharedAP
             else
             {
                 campaignTitle.text = "突破封锁完成 · 冒险总结";
-                campaignBody.text = flow.CampaignSummary + "\n三关结束。本次的本领与牌组选择已经记录在冒险总结中。";
+                campaignBody.text = flow.CampaignSummary + "\n三关结束。本次的本领、牌组选择与剩余军需药箱 " +
+                    flow.CampaignMedkitCount + " 个已经记录在冒险总结中。";
                 campaignNew.GetComponentInChildren<Text>().text = "开始新冒险";
             }
         }
+
+        void RenderCampaignMedkit(SState state)
+        {
+            bool visible = state.Stage >= 2 && state.Stage <= 3 && flow.CampaignMedkitCount > 0 &&
+                state.Phase == SPhase.Player;
+            campaignMedkitPanel.gameObject.SetActive(visible);
+            if (!visible)
+            {
+                campaignMedkitSelecting = false;
+                return;
+            }
+            bool inputReady = !flow.Busy && !flow.IsDragging && flow.Stage == SharedInputStage.Idle &&
+                string.IsNullOrEmpty(flow.PendingCardId);
+            if (!inputReady) campaignMedkitSelecting = false;
+            bool canUse = inputReady;
+            campaignMedkitTitle.text = "军需药箱 ×" + flow.CampaignMedkitCount;
+            campaignMedkitHint.text = campaignMedkitSelecting
+                ? "选择一名受伤且存活的队员；取消不消耗药箱。"
+                : "回复一名队员 3 生命，可留到下一关。";
+            campaignMedkitUse.gameObject.SetActive(!campaignMedkitSelecting);
+            campaignMedkitUse.interactable = canUse && flow.CampaignMedkitCount > 0 &&
+                state.Units.Any(unit => flow.CanUseCampaignMedkit(unit.Id));
+            campaignMedkitUse.GetComponentInChildren<Text>().text = !canUse
+                ? "当前行动完成后可用" : campaignMedkitUse.interactable ? "选择受伤队员使用" : "暂无可治疗的受伤队员";
+
+            var injured = state.Units.Where(unit => flow.CanUseCampaignMedkit(unit.Id)).ToList();
+            for (int i = 0; i < campaignMedkitTargets.Length; i++)
+            {
+                var button = campaignMedkitTargets[i];
+                if (i < injured.Count)
+                {
+                    var unit = injured[i];
+                    button.gameObject.SetActive(campaignMedkitSelecting);
+                    button.name = "Medkit target " + unit.Id;
+                    button.GetComponentInChildren<Text>().text = unit.Name + " · " + unit.Hp + "/" + unit.MaxHp + " 生命";
+                    button.interactable = canUse;
+                }
+                else button.gameObject.SetActive(false);
+            }
+            if (campaignApNumber != null)
+                SetCampaignRect(campaignMedkitPanel,18,88,222,campaignMedkitSelecting?160:82);
+            else campaignMedkitPanel.sizeDelta = new Vector2(332,campaignMedkitSelecting?240:122);
+            if (campaignMedkitSelecting)
+            {
+                var cancel = campaignMedkitTargets[campaignMedkitTargets.Length - 1];
+                cancel.gameObject.SetActive(true);
+                cancel.name = "取消";
+                cancel.GetComponentInChildren<Text>().text = "取消";
+                cancel.interactable = canUse;
+            }
+        }
+
+        void ToggleCampaignMedkitSelection()
+        {
+            if (flow == null || flow.State == null || flow.CampaignMedkitCount <= 0 ||
+                flow.State.Phase != SPhase.Player || flow.Busy) return;
+            campaignMedkitSelecting = true;
+            RenderCampaignUi();
+        }
+
+        void UseCampaignMedkitTarget(int index)
+        {
+            if (index == campaignMedkitTargets.Length - 1)
+            {
+                campaignMedkitSelecting = false;
+                RenderCampaignUi();
+                return;
+            }
+            var injured = flow.State.Units.Where(unit => flow.CanUseCampaignMedkit(unit.Id)).ToList();
+            if (index < 0 || index >= injured.Count) return;
+            if (flow.UseCampaignMedkit(injured[index].Id)) campaignMedkitSelecting = false;
+            RenderCampaignUi();
+        }
+
+        string SupplyDefenseSummary(SState state)
+        {
+            string point = state.SupplyPoint.HasValue ? SharedRules.Coord(state.SupplyPoint.Value) : "补给点";
+            string objective = "夺点顺序不限；清光守军并让队员占据 " + point + "。";
+            if (!state.CounterattackStarted) return objective + " 占点后会预告援军入口。";
+            if (state.SupplyBreachCount > 0)
+                return "据点告急：敌军已连续 " + state.SupplyBreachCount + " 个敌方回合占据 " + point + "。下一次失守判定前推开或击倒占点者。";
+            if (!state.ReinforcementsEntered)
+            {
+                var incoming = SharedRules.ReinforcementPreview(state);
+                string entries = string.Join("、", incoming.Select(unit => SharedRules.Coord(unit.Position)));
+                return "已夺点并获得军需药箱 ×" + flow.CampaignMedkitCount + "；" + point + " 需要防守。援军入口：" +
+                    (string.IsNullOrEmpty(entries) ? "等待入场" : entries) + "。完整布防回合结束后入场并行动。";
+            }
+            int remaining = state.Units.Count(unit => !unit.Player && unit.Alive &&
+                (unit.Id == "light1" || unit.Id == "assault1" || unit.Id == "crossbow2"));
+            bool playerAtPoint = state.SupplyPoint.HasValue && state.UnitAt(state.SupplyPoint.Value)?.Player == true;
+            return "援军已全部到场；剩余 " + remaining + " 名。" +
+                (playerAtPoint ? "我方仍守在点上。" : "清除援军后让队员回到 " + point + " 收尾。") +
+                "共击倒三名援军并由我方占点即可胜利。";
+        }
+
 
         void SelectCampaignTalent(int index)
         {
@@ -375,7 +504,7 @@ namespace VC5PvE.SharedAP
             {
                 string point = flow != null && flow.State != null && flow.State.SupplyPoint.HasValue
                     ? SharedRules.Coord(flow.State.SupplyPoint.Value) : "补给点";
-                return "目标：夺下 " + point + " 补给点，并守过一次反攻。";
+                return "目标：清光三名守军并由队员占据 " + point + "，随后守住反攻。";
             }
             return "首领 D2：12 生命、最多移动 2 格；巡兵 C4、弩手 E4。击败首领即胜；清理侧翼可创造击倒返 AP 的机会。";
         }

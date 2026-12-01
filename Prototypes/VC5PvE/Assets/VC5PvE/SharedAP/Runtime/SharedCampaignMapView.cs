@@ -12,6 +12,8 @@ namespace VC5PvE.SharedAP
         int shownStage = int.MinValue;
         readonly List<Material> materials = new List<Material>();
         Material brushMaterial;
+        Material entranceMaterial;
+        string reinforcementPreviewKey;
 
         public IEnumerator WeaponEffect(BoardView board, SState before, SPlan plan, SAction action)
         {
@@ -151,7 +153,11 @@ namespace VC5PvE.SharedAP
                 }
                 if (state.Stage == 2) BuildOutpost(state, board);
             }
-            if (state.Stage == 2) RefreshOutpostStatus(state);
+            if (state.Stage == 2)
+            {
+                RefreshOutpostStatus(state);
+                RefreshReinforcementPreview(state, board);
+            }
         }
 
         void BuildOutpost(SState state, BoardView board)
@@ -228,7 +234,8 @@ namespace VC5PvE.SharedAP
                 var mark = root == null ? null : root.Find("Supply mark");
                 var supplyRenderer = mark == null ? null : mark.GetComponent<Renderer>();
                 if (supplyRenderer != null && supplyRenderer.sharedMaterial != null)
-                    supplyRenderer.sharedMaterial.color = state.SupplyClaimed ? new Color(.34f, .94f, .52f)
+                    supplyRenderer.sharedMaterial.color = state.CounterattackStarted && point != null && !point.Player
+                        ? new Color(.97f, .30f, .20f) : state.SupplyClaimed ? new Color(.34f, .94f, .52f)
                         : occupiedByPlayer ? new Color(.48f, .96f, 1f) : new Color(.28f, .86f, .94f);
             }
             if (!state.TowerPosition.HasValue) return;
@@ -239,6 +246,46 @@ namespace VC5PvE.SharedAP
             var beaconRenderer = beacon == null ? null : beacon.GetComponent<Renderer>();
             if (beaconRenderer != null && beaconRenderer.sharedMaterial != null)
                 beaconRenderer.sharedMaterial.color = occupied ? new Color(.25f, .88f, 1f) : new Color(1f, .69f, .23f);
+        }
+
+        void RefreshReinforcementPreview(SState state, BoardView board)
+        {
+            var units = state.Phase == SPhase.Player && state.CounterattackStarted && !state.ReinforcementsEntered
+                ? SharedRules.ReinforcementPreview(state)
+                : new List<SUnit>();
+            string key = string.Join("|", units.Select(unit => unit.Id + ":" + unit.Position.X + "," + unit.Position.Y));
+            if (key == reinforcementPreviewKey) return;
+            reinforcementPreviewKey = key;
+
+            for (int i = root.childCount - 1; i >= 0; i--)
+            {
+                var child = root.GetChild(i);
+                if (child.name.StartsWith("Reinforcement entrance "))
+                {
+                    child.gameObject.SetActive(false);
+                    Destroy(child.gameObject);
+                }
+            }
+
+            if (units.Count > 0 && entranceMaterial == null) entranceMaterial = Mat(new Color(1f, .55f, .20f));
+            foreach (var unit in units)
+            {
+                Vector3 center = board.World(new GridPos(unit.Position.X, unit.Position.Y));
+                var marker = new GameObject("Reinforcement entrance " + unit.Id).transform;
+                marker.SetParent(root, false);
+                marker.position = center + Vector3.up * .025f;
+                var ring = marker.gameObject.AddComponent<LineRenderer>();
+                ring.useWorldSpace = false;
+                ring.loop = true;
+                ring.positionCount = 4;
+                ring.startWidth = ring.endWidth = .035f;
+                ring.sharedMaterial = entranceMaterial;
+                ring.SetPositions(new[]
+                {
+                    new Vector3(-.34f, 0, -.34f), new Vector3(.34f, 0, -.34f),
+                    new Vector3(.34f, 0, .34f), new Vector3(-.34f, 0, .34f)
+                });
+            }
         }
 
         void Ring(Vector3 center, float radius, Material material, string name)
@@ -281,6 +328,8 @@ namespace VC5PvE.SharedAP
         {
             if (root != null) { root.gameObject.SetActive(false); Destroy(root.gameObject); }
             root = null;
+            reinforcementPreviewKey = null;
+            entranceMaterial = null;
             foreach (var material in materials) if (material != null) Destroy(material);
             materials.Clear();
         }

@@ -11,6 +11,7 @@ namespace VC5PvE.SharedAP
         public int CampaignRunNumber { get; private set; }
         public IEnumerable<SCard> CampaignDeck => campaignDeck.Select(card => card.Kind);
         public string CampaignSummary { get; private set; }
+        public int CampaignMedkitCount => State == null ? 0 : State.MedkitCount;
 
         List<SCardInstance> campaignDeck = new List<SCardInstance>();
         SState campaignOpening;
@@ -67,7 +68,8 @@ namespace VC5PvE.SharedAP
         void BeginStage(int stage, SRole? talent, string openingRewardId = null)
         {
             int stageSeed = unchecked(adventureSeed + stage * 7919);
-            campaignOpening = SharedCampaign.CreateStage(stage, stageSeed, campaignDeck, talent, openingRewardId);
+            var medkits = stage == 3 ? State.MedkitCount : 0;
+            campaignOpening = SharedCampaign.CreateStage(stage, stageSeed, campaignDeck, talent, openingRewardId, medkits);
             LoadCampaignBattle(campaignOpening);
         }
 
@@ -75,6 +77,37 @@ namespace VC5PvE.SharedAP
         {
             if (Busy || !IsCampaign || State.Phase != SPhase.Lost || campaignOpening == null) return;
             LoadCampaignBattle(campaignOpening);
+        }
+
+        public bool CanUseCampaignMedkit(string unitId)
+        {
+            return !Busy && IsCampaign && State.Stage >= 2 && Stage == SharedInputStage.Idle &&
+                !IsDragging && PendingCardId == null && SharedRules.CanUseMedkit(State, unitId);
+        }
+
+        public bool UseCampaignMedkit(string unitId)
+        {
+            if (!CanUseCampaignMedkit(unitId)) return false;
+            var before = State.Clone();
+            var action = new SAction { Kind = SActionKind.Medkit, ActorId = unitId };
+            var plan = SharedRules.UseMedkit(State, unitId);
+            if (plan == null || !plan.Valid)
+            {
+                Hint = plan == null ? "军需药箱无法使用。" : plan.Reason;
+                Render();
+                return false;
+            }
+
+            LastSummary = plan.Summary;
+            Hint = plan.Summary;
+            ResetInput();
+            if (Board != null) StartCoroutine(PlayPlayer(before, plan, action));
+            else
+            {
+                FinishAction();
+                Render();
+            }
+            return true;
         }
     }
 }

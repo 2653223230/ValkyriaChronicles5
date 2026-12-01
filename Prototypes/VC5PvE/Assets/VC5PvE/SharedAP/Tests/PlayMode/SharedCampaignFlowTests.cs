@@ -52,7 +52,8 @@ namespace VC5PvE.SharedAP.Tests
                 yield return End(flow);
                 Assert.AreEqual(1, flow.State.Find("crossbow").Hp, "预先布置的射手应在敌方移动时迎击");
 
-                // This finish uses only short steps, so unknown draws never dictate the test route.
+                // From here the squad can take and defend the depot using only basic actions.
+                yield return Basic(flow, "archer", SActionKind.BasicAttack, flow.State.Find("crossbow").Position);
                 yield return Step(flow, "vanguard", 4, 3);
                 yield return End(flow);
                 yield return Step(flow, "vanguard", 4, 2);
@@ -63,12 +64,29 @@ namespace VC5PvE.SharedAP.Tests
                 yield return Step(flow, "vanguard", 5, 1);
                 yield return End(flow);
                 yield return Step(flow, "vanguard", 5, 0);
+                Assert.AreEqual(1, flow.CampaignMedkitCount);
                 yield return End(flow);
+                Assert.AreEqual(6, flow.State.Ap);
+                Assert.IsFalse(flow.State.ReinforcementsEntered);
+                yield return End(flow);
+                Assert.IsTrue(flow.State.ReinforcementsEntered);
+                Assert.IsFalse(flow.State.Find("light1").Alive, "驻塔迎击应击倒第一名援军");
+                yield return Step(flow, "mage", 5, 3);
+                yield return End(flow);
+                yield return Basic(flow, "archer", SActionKind.BasicAttack, flow.State.Find("assault1").Position);
+                yield return End(flow);
+                yield return Step(flow, "archer", 5, 2);
+                yield return Step(flow, "mage", 4, 3);
+                yield return End(flow);
+                yield return Basic(flow, "archer", SActionKind.BasicAttack, flow.State.Find("crossbow2").Position);
+                yield return Step(flow, "mage", 4, 2);
+                yield return Basic(flow, "mage", SActionKind.BasicAttack, flow.State.Find("crossbow2").Position);
                 Assert.AreEqual(SPhase.Won, flow.State.Phase);
                 Press(flow, "Add card Pursuit");
                 Press(flow, "治疗 ×0");
                 Press(flow, "确认并出发");
                 Assert.AreEqual(1, flow.CampaignDeck.Count(kind => kind == SCard.Heal));
+                Assert.AreEqual(1, flow.CampaignMedkitCount, "带着据点的药箱进入第三关");
 
                 yield return PlayCard(flow, SCard.Skill, "mage", new SPos(3, 3));
                 yield return PlayCard(flow, SCard.Pursuit, "archer", new SPos(4, 3));
@@ -175,6 +193,88 @@ namespace VC5PvE.SharedAP.Tests
                 Assert.AreEqual(1, flow.State.Stage);
                 Assert.IsNull(flow.State.Talent);
                 Assert.IsFalse(flow.CampaignDeck.Contains(SCard.Pursuit));
+            }
+            finally { Object.DestroyImmediate(host); }
+        }
+
+        [UnityTest]
+        public IEnumerator MedkitUiCanCancelAndHealWithoutSpendingAp()
+        {
+            yield return SharedLegacyInteractionTests.EmptyScene();
+            var host = new GameObject("Campaign medkit UI fixture");
+            try
+            {
+                var flow = host.AddComponent<SharedBattleController>();
+                flow.StartWithCampaign = true;
+                yield return null;
+                var opening = SharedCampaign.CreateStage(2, 23, null, SRole.Archer, medkitCount: 1);
+                opening.Find("archer").Hp = 4;
+                flow.LoadCampaignBattle(opening);
+                var archer = flow.State.Find("archer");
+                var ap = flow.State.Ap;
+                var hand = flow.State.Hand.Select(card => card.Id).ToArray();
+
+                Press(flow, "军需药箱");
+                Press(flow, "取消");
+                Assert.AreEqual(1, flow.CampaignMedkitCount, "取消选择不能消耗药箱");
+                Assert.AreEqual(4, archer.Hp, "取消选择不能治疗");
+                Assert.AreEqual(ap, flow.State.Ap);
+
+                Press(flow, "军需药箱");
+                Press(flow, "Medkit target archer");
+                yield return Settle(flow);
+
+                Assert.AreEqual(6, flow.State.Find("archer").Hp);
+                Assert.AreEqual(0, flow.CampaignMedkitCount);
+                Assert.AreEqual(ap, flow.State.Ap, "药箱不耗 AP");
+                CollectionAssert.AreEqual(hand, flow.State.Hand.Select(card => card.Id));
+            }
+            finally { Object.DestroyImmediate(host); }
+        }
+
+        [UnityTest]
+        public IEnumerator MedkitCountCarriesToStageThreeAndStageRetryRestoresItsOpeningSnapshot()
+        {
+            yield return SharedLegacyInteractionTests.EmptyScene();
+            var host = new GameObject("Campaign medkit snapshot fixture");
+            try
+            {
+                var flow = host.AddComponent<SharedBattleController>();
+                yield return null;
+                flow.StartCampaign();
+                flow.State.Phase = SPhase.Won;
+                flow.ChooseTalent(SRole.Archer);
+                Assert.AreEqual(2, flow.State.Stage);
+                Assert.AreEqual(0, flow.CampaignMedkitCount, "Stage2 开局尚未夺点");
+
+                flow.State.MedkitCount = 1;
+                flow.State.Phase = SPhase.Lost;
+                flow.RetryCampaignStage();
+                Assert.AreEqual(0, flow.CampaignMedkitCount, "Stage2 重试回到夺点前快照");
+                Assert.IsFalse(flow.State.SupplyClaimed);
+
+                // Award the campaign's one medkit as the successful Stage2 capture would.
+                flow.State.MedkitCount = 1;
+                flow.State.Phase = SPhase.Won;
+                flow.ChooseDeck(SCard.Pursuit, null);
+                Assert.AreEqual(3, flow.State.Stage);
+                Assert.AreEqual(1, flow.CampaignMedkitCount, "Stage2 未使用的药箱带入 Stage3");
+
+                var openingHp = flow.State.Find("archer").Hp;
+                flow.State.Find("archer").Hp = openingHp - 2;
+                Assert.IsTrue(flow.UseCampaignMedkit("archer"));
+                yield return Settle(flow);
+                Assert.AreEqual(0, flow.CampaignMedkitCount);
+                flow.State.Phase = SPhase.Lost;
+                flow.RetryCampaignStage();
+
+                Assert.AreEqual(3, flow.State.Stage);
+                Assert.AreEqual(1, flow.CampaignMedkitCount, "Stage3 重试恢复进入本关时的药箱快照");
+                Assert.AreEqual(openingHp, flow.State.Find("archer").Hp);
+
+                flow.State.Phase = SPhase.Lost;
+                flow.RetryCampaignStage();
+                Assert.AreEqual(1, flow.CampaignMedkitCount);
             }
             finally { Object.DestroyImmediate(host); }
         }

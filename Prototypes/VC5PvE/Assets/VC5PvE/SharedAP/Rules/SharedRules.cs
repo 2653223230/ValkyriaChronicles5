@@ -19,17 +19,17 @@ namespace VC5PvE.SharedAP
     public enum SRole{Vanguard,Archer,Mage,Patrol,Crossbow,Guard,Cannon,Boss}
     public enum SCard{Attack,Heavy,Move,Charge,Skill,Shield,Heal,Pursuit,Dash}
     public enum SPhase{Player,Enemy,Won,Lost}
-    public enum SActionKind{Card,ShortStep,BasicAttack}
+    public enum SActionKind{Card,ShortStep,BasicAttack,Medkit}
     [Serializable] public sealed class SUnit
     {
-        public string Id; public SRole Role; public string Name; public bool Player; public int Hp,MaxHp,Shield; public SPos Position; public bool StepUsed,AttackUsed,Braced; public int BraceExpiresRound;
+        public string Id; public SRole Role; public string Name; public bool Player; public int Hp,MaxHp,Shield; public SPos Position; public bool StepUsed,AttackUsed,Braced; public int BraceExpiresRound; public int MoveAllowance,DamageOverride;
         public bool Alive=>Hp>0;
         public SUnit Clone()=>(SUnit)MemberwiseClone();
     }
     [Serializable] public sealed class SCardInstance{public string Id;public SCard Kind;public SCardInstance Clone()=>(SCardInstance)MemberwiseClone();}
     [Serializable] public sealed class SState
     {
-        public int Round,Ap,Revision,Seed,Stage;public SPhase Phase;public SRole? Talent;public SPos? SupplyPoint,TowerPosition;public bool SupplyClaimed,CounterattackStarted;public bool ArcherOnTower=>TowerPosition.HasValue&&Find("archer")!=null&&Find("archer").Alive&&Find("archer").Position==TowerPosition.Value;
+        public int Round,Ap,Revision,Seed,Stage;public int MedkitCount,ReinforcementCountdown,SupplyBreachCount,SupplyClaimedRound;public bool ReinforcementsEntered;public bool SupplyUnderThreat=>SupplyBreachCount==1;public SPhase Phase;public SRole? Talent;public SPos? SupplyPoint,TowerPosition;public bool SupplyClaimed,CounterattackStarted;public bool ArcherOnTower=>TowerPosition.HasValue&&Find("archer")!=null&&Find("archer").Alive&&Find("archer").Position==TowerPosition.Value;
         public List<string> DamagedEnemiesThisRound=new List<string>(),DamageHistoryThisRound=new List<string>();public bool ArcherAssistUsed,MageEchoUsed,VanguardRouteUsed,TowerTriggeredThisEnemyPhase;public string OpeningRewardId;
         public List<SUnit> Units=new List<SUnit>();public List<SCardInstance> Hand=new List<SCardInstance>(),Deck=new List<SCardInstance>(),Discard=new List<SCardInstance>();public HashSet<SPos> Obstacles=new HashSet<SPos>();public List<SPos> Telegraph=new List<SPos>();
         public SUnit Find(string id)=>Units.FirstOrDefault(x=>x.Id==id);public SUnit UnitAt(SPos p)=>Units.FirstOrDefault(x=>x.Alive&&x.Position==p);
@@ -127,9 +127,16 @@ namespace VC5PvE.SharedAP
         public static SPlan Plan(SState s,SAction a) => Build(s,a);
         public static SPlan Apply(SState s,SAction a)
         { var plan=Build(s,a);if(plan.Valid)Copy(s,plan.After);return plan; }
+        public static bool CanUseMedkit(SState s,string unitId)
+        {
+            var unit=s==null?null:s.Find(unitId);
+            return s!=null&&s.Phase==SPhase.Player&&s.MedkitCount>0&&unit!=null&&unit.Player&&unit.Alive&&unit.Hp<unit.MaxHp;
+        }
+        public static SPlan UseMedkit(SState s,string unitId)
+        { return Apply(s,new SAction{Kind=SActionKind.Medkit,ActorId=unitId}); }
         static void Copy(SState s,SState n)
         {
-            s.Round=n.Round;s.Ap=n.Ap;s.Revision=n.Revision;s.Phase=n.Phase;s.Seed=n.Seed;s.Stage=n.Stage;s.Talent=n.Talent;s.SupplyPoint=n.SupplyPoint;s.TowerPosition=n.TowerPosition;s.SupplyClaimed=n.SupplyClaimed;s.CounterattackStarted=n.CounterattackStarted;s.OpeningRewardId=n.OpeningRewardId;s.DamagedEnemiesThisRound=n.DamagedEnemiesThisRound;s.DamageHistoryThisRound=n.DamageHistoryThisRound;s.ArcherAssistUsed=n.ArcherAssistUsed;s.MageEchoUsed=n.MageEchoUsed;s.VanguardRouteUsed=n.VanguardRouteUsed;s.TowerTriggeredThisEnemyPhase=n.TowerTriggeredThisEnemyPhase;
+            s.Round=n.Round;s.Ap=n.Ap;s.Revision=n.Revision;s.Phase=n.Phase;s.Seed=n.Seed;s.Stage=n.Stage;s.MedkitCount=n.MedkitCount;s.ReinforcementCountdown=n.ReinforcementCountdown;s.SupplyBreachCount=n.SupplyBreachCount;s.SupplyClaimedRound=n.SupplyClaimedRound;s.ReinforcementsEntered=n.ReinforcementsEntered;s.Talent=n.Talent;s.SupplyPoint=n.SupplyPoint;s.TowerPosition=n.TowerPosition;s.SupplyClaimed=n.SupplyClaimed;s.CounterattackStarted=n.CounterattackStarted;s.OpeningRewardId=n.OpeningRewardId;s.DamagedEnemiesThisRound=n.DamagedEnemiesThisRound;s.DamageHistoryThisRound=n.DamageHistoryThisRound;s.ArcherAssistUsed=n.ArcherAssistUsed;s.MageEchoUsed=n.MageEchoUsed;s.VanguardRouteUsed=n.VanguardRouteUsed;s.TowerTriggeredThisEnemyPhase=n.TowerTriggeredThisEnemyPhase;
             s.Units=n.Units;s.Hand=n.Hand;s.Deck=n.Deck;s.Discard=n.Discard;s.Obstacles=n.Obstacles;s.Telegraph=n.Telegraph;
         }
         static SPlan Invalid(SPlan p,string reason){p.Reason=reason;return p;}
@@ -139,6 +146,17 @@ namespace VC5PvE.SharedAP
             if(s.Phase!=SPhase.Player||a==null)return Invalid(p,"当前不能行动");
             var u=s.Find(a.ActorId);
             if(u==null||!u.Alive||!u.Player)return Invalid(p,"请拖给存活的己方棋子");
+            if(a.Kind==SActionKind.Medkit)
+            {
+                if(s.MedkitCount<=0)return Invalid(p,"军需药箱已用完");
+                if(u.Hp>=u.MaxHp)return Invalid(p,"请选择受伤且存活的队员");
+                var oldHp=u.Hp;u.Hp=Math.Min(u.MaxHp,u.Hp+3);s.MedkitCount--;
+                p.Affected.Add(u.Position);s.Revision++;p.Valid=true;
+                p.Summary="军需药箱 · "+u.Name+" 回复 "+(u.Hp-oldHp)+" 生命（"+oldHp+"→"+u.Hp+"）";
+                CheckOutcome(s);
+                p.Steps.Add(new SStep{Before=before.Clone(),After=s.Clone(),Action=new SAction{Kind=SActionKind.Medkit,ActorId=u.Id,TargetId=u.Id},Summary=p.Summary});
+                return p;
+            }
             SCardInstance card=null;SCard? kind=null;
             if(a.Kind==SActionKind.Card)
             {
@@ -200,7 +218,7 @@ namespace VC5PvE.SharedAP
         static void Move(SUnit u,SPos dest)
         { if(u.Position!=dest){u.Position=dest;u.Braced=false;} }
         public static int WeaponRange(SUnit u) => u.Role==SRole.Archer?3+(u.Braced?1:0):u.Role==SRole.Mage?2:u.Role==SRole.Crossbow?3:1;
-        public static int WeaponDamage(SUnit u) => u.Role==SRole.Vanguard||u.Role==SRole.Patrol||u.Role==SRole.Guard||u.Role==SRole.Boss?3:u.Role==SRole.Mage?1:2;
+        public static int WeaponDamage(SUnit u) => u.DamageOverride>0?u.DamageOverride:u.Role==SRole.Vanguard||u.Role==SRole.Patrol||u.Role==SRole.Guard||u.Role==SRole.Boss?3:u.Role==SRole.Mage?1:2;
         static bool CanHit(SState s,SUnit u,SPos from,SUnit target)
         { return target!=null&&target.Alive&&target.Player!=u.Player&&from.Distance(target.Position)<=WeaponRange(u)&&HasSight(s,from,target.Position); }
         static bool Hit(SState s,SUnit u,SUnit target,int bonus,SPlan p,SState before=null)
@@ -292,8 +310,20 @@ namespace VC5PvE.SharedAP
             if(s.Stage==2)
             {
                 if(!s.Units.Any(x=>x.Player&&x.Alive))s.Phase=SPhase.Lost;
-                else if(s.SupplyPoint.HasValue&&s.UnitAt(s.SupplyPoint.Value)!=null&&
-                        !s.Units.Any(x=>!x.Player&&x.Alive))s.Phase=SPhase.Won;
+                else
+                {
+                    var supply=s.SupplyPoint.HasValue?s.UnitAt(s.SupplyPoint.Value):null;
+                    bool holdsClearedPoint = supply != null && supply.Player && !s.Units.Any(unit => !unit.Player && unit.Alive);
+                    if (holdsClearedPoint && !s.SupplyClaimed)
+                    {
+                        s.SupplyClaimed = true;
+                        s.MedkitCount++;
+                        s.CounterattackStarted = true;
+                        s.ReinforcementCountdown = 1;
+                        s.SupplyClaimedRound = s.Round;
+                    }
+                    if (s.ReinforcementsEntered && holdsClearedPoint) s.Phase = SPhase.Won;
+                }
                 return;
             }
             if(s.Stage==3)
@@ -322,6 +352,7 @@ namespace VC5PvE.SharedAP
             foreach(var u in s.Units)if(u.Braced&&u.BraceExpiresRound<=s.Round)u.Braced=false;
             s.DamagedEnemiesThisRound.Clear();s.DamageHistoryThisRound.Clear();s.ArcherAssistUsed=false;s.MageEchoUsed=false;s.VanguardRouteUsed=false;
             BeginSupplyDefense(s);
+            PrepareReinforcements(s,p);
             Enemy(s,p);
             ResolveSupplyDefense(s);
             if(s.Phase!=SPhase.Won&&s.Phase!=SPhase.Lost)
@@ -338,27 +369,88 @@ namespace VC5PvE.SharedAP
             var p=new SPlan{Valid=true,Revision=before.Revision,After=before.Clone(),Summary=""};
             if(before.Phase==SPhase.Won||before.Phase==SPhase.Lost){p.Summary="战斗已结束";return p;}
             foreach(var u in p.After.Units)if(u.Braced&&u.BraceExpiresRound<=p.After.Round)u.Braced=false;
-            BeginSupplyDefense(p.After);Enemy(p.After,p);ResolveSupplyDefense(p.After);return p;
+            BeginSupplyDefense(p.After);PrepareReinforcements(p.After,p);Enemy(p.After,p);ResolveSupplyDefense(p.After);return p;
+        }
+        public static List<SUnit> ReinforcementPreview(SState s)
+        {
+            if(s==null||s.Stage!=2||s.ReinforcementsEntered)return new List<SUnit>();
+            return CreateReinforcements(s);
+        }
+        static List<SUnit> CreateReinforcements(SState s)
+        {
+            var definitions=new[]
+            {
+                new SUnit{Id="light1",Role=SRole.Patrol,Name="轻装兵",Player=false,Hp=2,MaxHp=2,MoveAllowance=2,DamageOverride=2},
+                new SUnit{Id="assault1",Role=SRole.Guard,Name="强袭兵",Player=false,Hp=4,MaxHp=4,MoveAllowance=2,DamageOverride=3},
+                new SUnit{Id="crossbow2",Role=SRole.Crossbow,Name="弩手",Player=false,Hp=3,MaxHp=3,MoveAllowance=1,DamageOverride=2}
+            };
+            var entries=new[]{new SPos(3,3),new SPos(1,2),new SPos(1,1)};
+            var reserved=new HashSet<SPos>();
+            for (int i = 0; i < definitions.Length; i++)
+            {
+                var cell = FindSpawnPosition(s, entries[i], reserved);
+                if (!cell.HasValue) return new List<SUnit>();
+                definitions[i].Position = cell.Value;
+                reserved.Add(cell.Value);
+            }
+            return definitions.ToList();
+        }
+        static SPos? FindSpawnPosition(SState s,SPos entry,HashSet<SPos> reserved)
+        {
+            return (from y in Enumerable.Range(0,7)
+                    from x in Enumerable.Range(0,7)
+                    let cell=new SPos(x,y)
+                    where !s.Obstacles.Contains(cell)&&s.UnitAt(cell)==null&&!reserved.Contains(cell)
+                    orderby cell.Distance(entry),cell.Y,cell.X
+                    select (SPos?)cell).FirstOrDefault();
+        }
+        static void PrepareReinforcements(SState s,SPlan plan)
+        {
+            if(s.Stage!=2||!s.CounterattackStarted||s.ReinforcementsEntered||s.Round<=s.SupplyClaimedRound)return;
+            s.ReinforcementCountdown=Math.Max(0,s.ReinforcementCountdown-1);
+            if(s.ReinforcementCountdown>0)return;
+            var arrivals=CreateReinforcements(s);
+            if (arrivals.Count == 0) return;
+            foreach(var unit in arrivals)
+            {
+                var before=s.Clone();s.Units.Add(unit);
+                plan.Steps.Add(new SStep
+                {
+                    Before=before,After=s.Clone(),Path=new List<SPos>{unit.Position},
+                    Action=new SAction{Kind=SActionKind.Card,ActorId=unit.Id,CardId="reinforcement-arrival"},
+                    Summary="援军入场："+unit.Name+" · "+Coord(unit.Position)
+                });
+            }
+            s.ReinforcementsEntered=true;s.ReinforcementCountdown=0;
         }
         static void BeginSupplyDefense(SState s)
         {
-            var occupant=s.SupplyPoint.HasValue?s.UnitAt(s.SupplyPoint.Value):null;
-            if(s.Stage==2&&occupant!=null&&occupant.Player){s.SupplyClaimed=true;s.CounterattackStarted=true;}
+            CheckOutcome(s);
         }
         static void ResolveSupplyDefense(SState s)
         {
             if(s.Stage!=2||!s.CounterattackStarted||!s.SupplyPoint.HasValue)return;
-            var defender=s.UnitAt(s.SupplyPoint.Value);
-            if(defender!=null&&defender.Player)s.Phase=SPhase.Won;
+            if(s.Phase==SPhase.Won||s.Phase==SPhase.Lost)return;
+            var occupant=s.UnitAt(s.SupplyPoint.Value);
+            if(occupant!=null&&!occupant.Player)
+            {
+                s.SupplyBreachCount++;
+                if(s.SupplyBreachCount>=2)s.Phase=SPhase.Lost;
+            }
+            else s.SupplyBreachCount=0;
+            CheckOutcome(s);
         }
         static void Enemy(SState s,SPlan p)
         {
             s.Phase=SPhase.Enemy;s.TowerTriggeredThisEnemyPhase=false;CheckOutcome(s);
-            foreach(var role in s.Stage==3?new[]{SRole.Patrol,SRole.Crossbow,SRole.Boss}:new[]{SRole.Patrol,SRole.Crossbow,SRole.Guard,SRole.Cannon})
+            var enemyIds=s.Stage==2
+                ?new[]{"patrol","crossbow","guard","light1","assault1","crossbow2"}
+                :s.Stage==3?new[]{"patrol","crossbow","boss"}:new[]{"patrol","crossbow","guard","cannon"};
+            foreach(var enemyId in enemyIds)
             {
                 if(s.Phase==SPhase.Won||s.Phase==SPhase.Lost)break;
-                var u=s.Units.FirstOrDefault(x=>x.Alive&&x.Role==role);if(u==null)continue;
-                if(role==SRole.Cannon)
+                var u=s.Find(enemyId);if(u==null||!u.Alive)continue;
+                if(u.Role==SRole.Cannon)
                 {
                     var stepBefore=s.Clone();
                     var firedCells=new List<SPos>();
@@ -407,6 +499,11 @@ namespace VC5PvE.SharedAP
         }
         static SUnit Target(SState s,SUnit u)
         {
+            if(s.Stage==2&&s.CounterattackStarted&&s.SupplyPoint.HasValue&&u.Role!=SRole.Crossbow)
+            {
+                var supplyDefender=s.UnitAt(s.SupplyPoint.Value);
+                return supplyDefender!=null&&supplyDefender.Player&&CanHit(s,u,u.Position,supplyDefender)?supplyDefender:null;
+            }
             return s.Units.Where(x=>CanHit(s,u,u.Position,x))
                 .OrderByDescending(x=>s.CounterattackStarted && s.SupplyPoint==x.Position)
                 .ThenBy(x=>u.Position.Distance(x.Position)).ThenBy(x=>x.Hp).FirstOrDefault();
@@ -429,6 +526,16 @@ namespace VC5PvE.SharedAP
                 var guardPost=candidates.FirstOrDefault();
                 if(guardPost.Value!=null)options=new {Target=(SUnit)null,Path=guardPost.Value,Pos=guardPost.Key};
             }
+            if(s.Stage==2&&s.CounterattackStarted&&s.SupplyPoint.HasValue)
+            {
+                var point=s.SupplyPoint.Value;
+                var candidates=paths.Where(pair=>pair.Key==point||pair.Key.Distance(point)==1||u.Role==SRole.Crossbow&&pair.Key.Distance(point)<=WeaponRange(u)&&HasSight(s,pair.Key,point))
+                    .Where(pair=>pair.Key==u.Position||s.UnitAt(pair.Key)==null)
+                    .OrderBy(pair=>u.Role==SRole.Crossbow?0:pair.Key==point?0:1)
+                    .ThenBy(pair=>pair.Value.Count).ThenBy(pair=>pair.Key.Y).ThenBy(pair=>pair.Key.X).ToList();
+                var goal=candidates.FirstOrDefault();
+                if(goal.Value!=null)options=new {Target=(SUnit)null,Path=goal.Value,Pos=goal.Key};
+            }
             if(options==null&&s.Stage==2&&s.SupplyPoint.HasValue)
             {
                 var point=u.Role==SRole.Guard&&!s.CounterattackStarted?GuardPost(s):s.SupplyPoint.Value;
@@ -439,7 +546,7 @@ namespace VC5PvE.SharedAP
                 if(goal.Value!=null)options=new {Target=(SUnit)null,Path=goal.Value,Pos=goal.Key};
             }
             if(options==null)return;
-            int allowance=u.Role==SRole.Guard||u.Role==SRole.Boss?2:1;
+            int allowance=u.MoveAllowance>0?u.MoveAllowance:u.Role==SRole.Guard||u.Role==SRole.Boss?2:1;
             for(int i=1;i<options.Path.Count&&i<=allowance;i++)
             {
                 var old=u.Position;

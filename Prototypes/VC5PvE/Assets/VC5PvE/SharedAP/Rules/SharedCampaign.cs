@@ -24,10 +24,10 @@ namespace VC5PvE.SharedAP
         /// Creates stage 1-3 using an already campaign-adjusted deck. Pass null for the base deck.
         /// The caller retains ownership of its campaign snapshot; every card is cloned here.
         /// </summary>
-        public static SState CreateStage(int stage, int seed, IEnumerable<SCardInstance> deck, SRole? talent, string openingRewardId = null)
+        public static SState CreateStage(int stage, int seed, IEnumerable<SCardInstance> deck, SRole? talent, string openingRewardId = null, int? medkitCount = null)
         {
             if (stage < 1 || stage > 3) throw new ArgumentOutOfRangeException("stage", "Campaign stage must be 1, 2, or 3.");
-            var state = new SState { Round = 1, Ap = 6, Phase = SPhase.Player, Seed = seed, Stage = stage, Talent = talent, OpeningRewardId = openingRewardId };
+            var state = new SState { Round = 1, Ap = 6, Phase = SPhase.Player, Seed = seed, Stage = stage, Talent = talent, OpeningRewardId = openingRewardId, MedkitCount = medkitCount ?? 0 };
             var cards = (deck ?? StartingDeck()).Where(x => x != null).Select(x => x.Clone()).ToList();
             if (cards.Select(x => x.Id).Distinct().Count() != cards.Count) throw new ArgumentException("Card instance IDs must be unique.", "deck");
 

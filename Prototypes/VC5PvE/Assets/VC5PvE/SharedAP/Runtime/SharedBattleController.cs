@@ -449,7 +449,13 @@ namespace VC5PvE.SharedAP
             }
             if(audioSource!=null&&SoundClips!=null&&SoundClips.Length>0&&SoundClips[0]!=null)audioSource.PlayOneShot(SoundClips[0],.35f);
             var weaponEffect = IsCampaign && campaignMap != null ? campaignMap.WeaponEffect(Board,before,plan,action) : null;
-            yield return Board.Animate(SharedVisualAdapter.ToPlan(before,plan,action),SharedVisualAdapter.ToResult(before,plan,action),weaponEffect);
+            var visualPlan=SharedVisualAdapter.ToPlan(before,plan,action);
+            if(action.CardId=="reinforcement-arrival")
+            {
+                var arriving=plan.After==null?null:plan.After.Find(action.ActorId);
+                if(arriving!=null)visualPlan.Request.Destination=Grid(arriving.Position);
+            }
+            yield return Board.Animate(visualPlan,SharedVisualAdapter.ToResult(before,plan,action),weaponEffect);
             Board.Refresh(SharedVisualAdapter.ToBattleState(plan.After));
             if(action.ActorId=="cannon")Board.ShowCellOutlines(plan.After.Telegraph.Select(Grid),new Color(1f,.25f,.12f,.9f));
         }
@@ -510,7 +516,10 @@ namespace VC5PvE.SharedAP
             get
             {
                 if(State!=null&&State.Stage==3)return "首领已击败";
-                if(State!=null&&State.Stage==2)return "补给点已守住";
+                if(State!=null&&State.Stage==2)
+                    return State.CounterattackStarted&&State.ReinforcementsEntered&&State.SupplyPoint.HasValue&&
+                        State.UnitAt(State.SupplyPoint.Value)!=null&&State.UnitAt(State.SupplyPoint.Value).Player
+                        ?"援军全灭且补给点仍由我方占据":"补给点已守住";
                 if(State!=null&&State.Stage==1)return "路口敌军已击败";
                 return State.Find("cannon")?.Alive==false?"炮座已毁":"三名敌兵已全部击败";
             }
@@ -519,11 +528,34 @@ namespace VC5PvE.SharedAP
         static string CampaignTurnHint(SState state)
         {
             string point=state.SupplyPoint.HasValue?SharedRules.Coord(state.SupplyPoint.Value):"补给点";
-            string objective=state.Stage==1?"击败巡兵与弩手":state.Stage==2?"占领"+point+"并守住反攻":"击败首领";
-            return "第 "+state.Round+" 回合：全队 AP 刷新为 6，补牌完成；当前目标："+objective+"。";
+            string prefix="第 "+state.Round+" 回合 · AP "+state.Ap+"/6 · ";
+            if(state.Stage==2)
+            {
+                if(state.SupplyBreachCount>0)
+                    return prefix+"据点告急：敌军已连续 "+state.SupplyBreachCount+" 次占据 "+point+
+                        "；本回合结束判定前推开或击倒占点者。";
+                if(!state.CounterattackStarted)
+                    return prefix+"目标：清光初始守军并由我方占据 "+point+"，先到点或最后清敌都可以。";
+                if(!state.ReinforcementsEntered)
+                {
+                    if(state.Round<=state.SupplyClaimedRound)
+                        return prefix+"守住 "+point+"；一波援军（3人）还有一个完整布防回合后入场。";
+                    return prefix+"完整布防回合；守住 "+point+"，一波援军（3人）将在本回合结束后入场并行动。";
+                }
+                int remaining=state.Units.Count(u=>!u.Player&&u.Alive&&
+                    (u.Id=="light1"||u.Id=="assault1"||u.Id=="crossbow2"));
+                return prefix+"守住 "+point+"；援军剩余 "+remaining+"/3 人，清空后由我方占点即可胜利。";
+            }
+            string objective=state.Stage==1?"击败巡兵与弩手":"击败首领";
+            return prefix+"全队 AP 已刷新，补牌完成；当前目标："+objective+"。";
         }
 
-        void FinishAction(){Hint=State.Phase==SPhase.Won?VictoryReason+"！":State.Ap==0?"AP 用完了，仍可使用未用的免费短步，再结束回合。":"行动完成。继续选择队员、用牌或基础行动。";}
+        void FinishAction()
+        {
+            Hint=State.Phase==SPhase.Won?VictoryReason+"！":State.Stage==2
+                ?CampaignTurnHint(State)+(State.Ap==0?" AP 已用完；仍可使用未用的免费短步，再结束回合。":"")
+                :State.Ap==0?"AP 用完了，仍可使用未用的免费短步，再结束回合。":"行动完成。继续选择队员、用牌或基础行动。";
+        }
         void ResetInput(bool keepDragVisual=false)
         {
             Stage=SharedInputStage.Idle;PendingCardId=null;pending=null;IsDragging=false;ActionMenuVisible=false;hovered=null;Preview=null;inspected=null;previewAction=null;previewExecutorId=null;lastHoveredUnitId=null;lastRangeKey=null;hasHoverExecutorPreview=false;options.Clear();idleMoveCells.Clear();idleAttackCells.Clear();legalExecutorIds.Clear();
@@ -578,7 +610,23 @@ namespace VC5PvE.SharedAP
             foreach(var step in plan.Steps)
             {
                 OnFocusEnemyActionStarted(step.Action);
-                State=step.Before.Clone();State.Phase=SPhase.Enemy;LastSummary=step.Summary;Hint=step.Summary;Render();
+                State=step.Before.Clone();State.Phase=SPhase.Enemy;LastSummary=step.Summary;Hint=step.Summary;
+                if(step.Action!=null&&step.Action.CardId=="reinforcement-arrival")
+                {
+                    // Arrival steps add the unit in After, so create its view from that state
+                    // before Animate resolves ActorId. Start it above its shared-rule spawn cell.
+                    var incoming=step.After==null?null:step.After.Find(step.Action.ActorId);
+                    if(incoming!=null)
+                    {
+                        var visualState=step.Before.Clone();visualState.Units.Add(incoming.Clone());
+                        Board.Refresh(SharedVisualAdapter.ToBattleState(visualState));
+                        var arriving=Board.transform.Find("Units/Unit "+incoming.Id);
+                        if(arriving!=null)arriving.position=Board.World(Grid(incoming.Position))+Vector3.up*1.4f;
+                    }
+                    else RefreshBoard();
+                }
+                else RefreshBoard();
+                Render();
                 var animation=new SPlan{Valid=true,After=step.After,Summary=step.Summary,Path=step.Path};
                 yield return Animate(step.Before,animation,step.Action,step.FiredCells);
                 State=step.After.Clone();State.Phase=SPhase.Enemy;Render();yield return new WaitForSeconds(.18f);

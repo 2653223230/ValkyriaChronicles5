@@ -1,5 +1,7 @@
 # 共享 AP 玩法规则与完整牌表
 
+**2026-12-01 迷你版第二关专属规则。** 夺取补给点所得的军需药箱是战役道具，可保留到第三关，不进手牌或弃牌堆。援军、布防、告急和驻塔迎击见[第二关设计与验证记录](VC5PvE_第二关夺宝与据点反攻_20261201.md)。
+
 **2026-11-25 实现更新。** 术师现在可以选空地发动星火爆裂。三关迷你版沿用本表的基础牌，增加两张可选奖励牌与三项角色本领，见[三关与成长实装记录](VC5PvE_共享AP三关与镜头设计_待审核_20261118.md)。
 
 **状态：已实现基线，核对日期：2026-11-13。** 本文记录独立场景 `SharedAP_Qinglan` 当前规则代码与控制器行为，不作为个人 AP 三关规则。牌数、费用、行动、胜负、回合和抽牌以 [SharedRules.cs](../Prototypes/VC5PvE/Assets/VC5PvE/SharedAP/Rules/SharedRules.cs) 为准；输入流程与重开入口以 [SharedBattleController.cs](../Prototypes/VC5PvE/Assets/VC5PvE/SharedAP/Runtime/SharedBattleController.cs) 为准。晴岚专属地图、坐标、单位数值、敌人和炮击参数请看[晴岚炮台关卡、交互与界面设计](晴岚炮台关卡、交互与界面设计.md)。
