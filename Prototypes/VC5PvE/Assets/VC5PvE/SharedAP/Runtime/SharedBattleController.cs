@@ -24,6 +24,7 @@ namespace VC5PvE.SharedAP
         public AudioClip[] SoundClips;
         public GameObject[] TreePrefabs,RockPrefabs,ShrubPrefabs,RuinPrefabs;
         public Texture2D GroundAtlas;
+        public Texture2D[] CampaignLandscapes;
         public Camera ViewCamera;
         public BoardView Board { get; private set; }
         public bool ActionMenuVisible { get; private set; }
@@ -35,6 +36,7 @@ namespace VC5PvE.SharedAP
         public SCard? InspectedCard => PendingCard!=null?(SCard?)PendingCard.Kind:inspected;
         SharedHud hud;
         SharedArtilleryView artillery;
+        SharedCampaignMapView campaignMap;
         ActionPreviewOverlay overlay;
         AudioSource audioSource;
         SAction pending,previewAction;
@@ -46,6 +48,7 @@ namespace VC5PvE.SharedAP
         readonly HashSet<SPos> idleMoveCells=new HashSet<SPos>(),idleAttackCells=new HashSet<SPos>();
         readonly HashSet<string> legalExecutorIds=new HashSet<string>();
         int seed=17,ignoreClickFrame=-1,tutorialStep;
+        int renderedStage=int.MinValue;
         bool fixedTutorial, tutorialFinished;
         const string SharedBattleScenePath="Assets/VC5PvE/SharedAP/Scenes/SharedAP_Qinglan.unity";
         bool CanAct => State!=null&&State.Phase==SPhase.Player&&!Busy;
@@ -53,6 +56,7 @@ namespace VC5PvE.SharedAP
 
         void Start()
         {
+            if(StartWithCampaign){StartCampaign();BuildPresentation();return;}
             // The authored scene owns a serialized camera; reset stale no-domain-reload state
             // and rebuild its presentation when entering Play. Isolated controller fixtures
             // use InitializeForTests and deliberately keep their presentation optional.
@@ -64,6 +68,21 @@ namespace VC5PvE.SharedAP
             tutorialSkipped=false;tutorialFinished=false;fixedTutorial=false;tutorialStep=0;ResetLessons();ShowRoleDetails=false;seed=value;State=SharedRules.Create(seed,true);SelectedId="vanguard";ResetInput();
             InitializeFocusTutorial(true);
             Hint="点击术师头像，查看她的武器和战技。";
+        }
+        /// <summary>Loads one ordinary campaign encounter without entering the legacy Qinglan tutorial.</summary>
+        public void LoadCampaignBattle(SState state)
+        {
+            if(state==null)throw new System.ArgumentNullException(nameof(state));
+            if(state.Stage<1||state.Stage>3)throw new System.ArgumentOutOfRangeException(nameof(state),"Campaign stage must be 1 through 3.");
+            InitializeBattle(state.Clone(),false);
+            Hint="第 "+State.Stage+" 关：查看敌方意图，安排队员和共享 AP。";
+            RefreshBoard();Render();
+        }
+        void InitializeBattle(SState state,bool tutorial)
+        {
+            StopAllCoroutines();ResetLessons();tutorialSkipped=false;tutorialFinished=false;fixedTutorial=false;tutorialStep=0;
+            ShowRoleDetails=false;State=state;seed=state.Seed;SelectedId=State.Units.FirstOrDefault(u=>u.Player&&u.Alive)?.Id;
+            Busy=false;LastSummary="";DiscardIds.Clear();ResetInput();InitializeFocusTutorial(tutorial);
         }
         public void BuildPresentation()
         {
@@ -85,7 +104,7 @@ namespace VC5PvE.SharedAP
                 var b=new GameObject("Shared battle - original presentation");b.transform.SetParent(transform);Board=b.AddComponent<BoardView>();
                 Board.UnitSprites=UnitSprites;Board.TreePrefabs=TreePrefabs;Board.RockPrefabs=RockPrefabs;Board.ShrubPrefabs=ShrubPrefabs;
                 Board.RuinPrefabs=RuinPrefabs;Board.GroundAtlas=GroundAtlas;Board.ScenerySprites=ScenerySprites;Board.ShowPersonalAp=false;
-                Board.Initialize(SharedVisualAdapter.ToBattleState(State),ViewCamera);
+                InitializeStageBoard(SharedVisualAdapter.ToBattleState(State));
             }
             if(EventSystem.current==null)
             {var events=new GameObject("Shared input",typeof(EventSystem),typeof(StandaloneInputModule));events.transform.SetParent(transform);}
@@ -131,6 +150,10 @@ namespace VC5PvE.SharedAP
                 if(idleMoveCells.Contains(floor)||occupant!=null&&occupant.Player||idleAttackCells.Contains(floor))
                 {cell=floor;return true;}
             }
+            // The mage can aim at empty blast centers, so this action uses the chosen floor cell
+            // before nearby portraits are considered as click targets.
+            if(Stage==SharedInputStage.Target&&PendingCard?.Kind==SCard.Skill&&State.Find(SelectedId)?.Role==SRole.Mage&&Board.ScreenToGrid(point,out ground))
+            {cell=new SPos(ground.X,ground.Y);return true;}
             // Landing is always a ground-cell choice. A tall sprite must not steal its neighbour's landing.
             if(Stage!=SharedInputStage.Landing)
             {
@@ -177,10 +200,10 @@ namespace VC5PvE.SharedAP
             for(int y=0;y<7;y++)for(int x=0;x<7;x++)
             {
                 var cell=new SPos(x,y);
-                if(card.Kind==SCard.Move)
+                if(card.Kind==SCard.Move||card.Kind==SCard.Dash)
                 {if(SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unitId,CardId=cardId,Destination=cell}).Valid)return true;continue;}
                 if(card.Kind==SCard.Skill&&unit.Role==SRole.Mage)
-                {var enemy=State.UnitAt(cell);if(enemy!=null&&!enemy.Player&&SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unitId,CardId=cardId,TargetId=enemy.Id}).Valid)return true;continue;}
+                {var enemy=State.UnitAt(cell);if(SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unitId,CardId=cardId,TargetId=enemy!=null&&!enemy.Player?enemy.Id:null,Destination=cell}).Valid)return true;continue;}
                 if(card.Kind==SCard.Skill&&unit.Role==SRole.Vanguard)
                 {if(SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unitId,CardId=cardId,TargetId=State.UnitAt(cell)?.Id}).Valid)return true;continue;}
                 var target=State.UnitAt(cell);if(target==null||target.Player)continue;
@@ -224,8 +247,8 @@ namespace VC5PvE.SharedAP
         void PrepareCard(SUnit u,SCardInstance card)
         {
             SelectedId=u.Id;pending=new SAction{Kind=SActionKind.Card,ActorId=u.Id,CardId=card.Id};ActionMenuVisible=false;previewExecutorId=null;lastRangeKey=null;lastHoveredUnitId=null;hasHoverExecutorPreview=false;Board?.ShowExecutors(null);
-            if(card.Kind==SCard.Move||card.Kind==SCard.Charge)
-            {Stage=SharedInputStage.Landing;Hint=card.Kind==SCard.Charge?"突击：先选高亮落点，再选敌人；完成前不扣费。":"机动：选择 1–2 格内高亮空格。";}
+            if(card.Kind==SCard.Move||card.Kind==SCard.Dash||card.Kind==SCard.Charge)
+            {Stage=SharedInputStage.Landing;Hint=card.Kind==SCard.Charge?"突击：先选高亮落点，再选敌人；完成前不扣费。":card.Kind==SCard.Dash?"奔袭：选择最多 3 格内高亮空格。":"机动：选择 1–2 格内高亮空格。";}
             else
             {Stage=SharedInputStage.Target;Hint=card.Kind==SCard.Heal||card.Kind==SCard.Shield||(card.Kind==SCard.Skill&&u.Role==SRole.Archer)?"松手生效。":"选择射程内高亮敌人，悬停查看伤害与范围。";}
             ShowOptions();
@@ -238,20 +261,20 @@ namespace VC5PvE.SharedAP
             if(Board==null||unit==null||card==null)return;
             string key=card.Id+"/"+unit.Id+"/base";if(lastRangeKey==key)return;lastRangeKey=key;
             var moves=new HashSet<SPos>();var attacks=new HashSet<SPos>();
-            if(card.Kind==SCard.Move)
-            {foreach(var pos in SharedRules.Reachable(State,unit.Id,2))if(SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unit.Id,CardId=card.Id,Destination=pos}).Valid)moves.Add(pos);}
+            if(card.Kind==SCard.Move||card.Kind==SCard.Dash)
+            {int range=card.Kind==SCard.Dash?3:2;foreach(var pos in SharedRules.Reachable(State,unit.Id,range))if(SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unit.Id,CardId=card.Id,Destination=pos}).Valid)moves.Add(pos);}
             else if(card.Kind==SCard.Charge)
             {
                 foreach(var pos in SharedRules.Reachable(State,unit.Id,2))
                     if(State.Units.Any(enemy=>enemy.Alive&&!enemy.Player&&SharedRules.Plan(State,
                         new SAction{Kind=SActionKind.Card,ActorId=unit.Id,CardId=card.Id,Destination=pos,TargetId=enemy.Id}).Valid))moves.Add(pos);
             }
-            else if(card.Kind==SCard.Attack||card.Kind==SCard.Heavy||card.Kind==SCard.Skill&&unit.Role==SRole.Vanguard)
+            else if(card.Kind==SCard.Attack||card.Kind==SCard.Heavy||card.Kind==SCard.Pursuit||card.Kind==SCard.Skill&&unit.Role==SRole.Vanguard)
             {
                 attacks.UnionWith(WeaponAimCells(State,unit));
             }
             else if(card.Kind==SCard.Skill&&unit.Role==SRole.Mage)
-            {foreach(var enemy in State.Units.Where(x=>x.Alive&&!x.Player))if(SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unit.Id,CardId=card.Id,TargetId=enemy.Id}).Valid)attacks.Add(enemy.Position);}
+            {for(int y=0;y<7;y++)for(int x=0;x<7;x++){var center=new SPos(x,y);var enemy=State.UnitAt(center);if(SharedRules.Plan(State,new SAction{Kind=SActionKind.Card,ActorId=unit.Id,CardId=card.Id,TargetId=enemy!=null&&!enemy.Player?enemy.Id:null,Destination=center}).Valid)attacks.Add(center);}}
             Board.ShowSharedActionRanges(moves.Select(Grid),attacks.Select(Grid));
         }
         IEnumerable<SPos> WeaponAimCells(SState state,SUnit unit)
@@ -326,7 +349,12 @@ namespace VC5PvE.SharedAP
             if(pending==null)return null;
             var a=new SAction{Kind=pending.Kind,ActorId=pending.ActorId,CardId=pending.CardId,TargetId=pending.TargetId,Destination=pending.Destination};
             if(Stage==SharedInputStage.Landing)a.Destination=cell;
-            else a.TargetId=State.UnitAt(cell)?.Id;
+            else
+            {
+                var target=State.UnitAt(cell);
+                a.TargetId=target!=null&&!target.Player?target.Id:null;
+                if(PendingCard?.Kind==SCard.Skill&&State.Find(SelectedId)?.Role==SRole.Mage)a.Destination=cell;
+            }
             return a;
         }
         SPlan PreviewAt(SPos cell)
@@ -357,7 +385,11 @@ namespace VC5PvE.SharedAP
         {
             if(overlay==null)return;
             if(Preview!=null&&Preview.Valid&&Preview.After!=null&&previewAction!=null)
-                overlay.Show(SharedVisualAdapter.ToBattleState(State),SharedVisualAdapter.ToPlan(State,Preview,previewAction),SharedVisualAdapter.ToBattleState(Preview.After),!IsDragging,PendingCard?.Kind==SCard.Skill&&State.Find(previewAction.ActorId)?.Role==SRole.Mage);
+            {
+                bool mageBlast=PendingCard?.Kind==SCard.Skill&&State.Find(previewAction.ActorId)?.Role==SRole.Mage;
+                overlay.Show(SharedVisualAdapter.ToBattleState(State),SharedVisualAdapter.ToPlan(State,Preview,previewAction),SharedVisualAdapter.ToBattleState(Preview.After),!IsDragging,false);
+                if(mageBlast&&previewAction.Destination.HasValue)overlay.ShowAimCell(Grid(previewAction.Destination.Value));
+            }
             else overlay.Hide();
         }
         public void ClickCell(SPos cell)
@@ -401,8 +433,28 @@ namespace VC5PvE.SharedAP
             Board.SetAnimationState(SharedVisualAdapter.ToBattleState(plan.After));
             if(action.ActorId=="cannon")
             {Board.ShowCellOutlines(before.Telegraph.Select(Grid),new Color(1f,.85f,.2f,1f));if(artillery!=null)yield return artillery.PlaySalvo(before,firedCells);}
+            else if(action.Kind==SActionKind.Card&&action.CardId=="tower-intercept"&&artillery!=null&&before.TowerPosition.HasValue&&plan.After!=null)
+            {
+                var beforeTarget=before.Find(action.TargetId);
+                var intercepted=plan.After.Find(action.TargetId);
+                if(beforeTarget!=null&&intercepted!=null)
+                {
+                    int hpDamage=Mathf.Max(0,beforeTarget.Hp-intercepted.Hp);
+                    int shieldAbsorbed=Mathf.Max(0,beforeTarget.Shield-intercepted.Shield);
+                    yield return artillery.PlayTowerStrike(before.TowerPosition.Value,intercepted.Position,intercepted.Id,hpDamage,shieldAbsorbed,intercepted);
+                }
+                Board.Refresh(SharedVisualAdapter.ToBattleState(plan.After));
+                yield break;
+            }
             if(audioSource!=null&&SoundClips!=null&&SoundClips.Length>0&&SoundClips[0]!=null)audioSource.PlayOneShot(SoundClips[0],.35f);
-            yield return Board.Animate(SharedVisualAdapter.ToPlan(before,plan,action),SharedVisualAdapter.ToResult(before,plan,action));
+            var weaponEffect = IsCampaign && campaignMap != null ? campaignMap.WeaponEffect(Board,before,plan,action) : null;
+            var visualPlan=SharedVisualAdapter.ToPlan(before,plan,action);
+            if(action.CardId=="reinforcement-arrival")
+            {
+                var arriving=plan.After==null?null:plan.After.Find(action.ActorId);
+                if(arriving!=null)visualPlan.Request.Destination=Grid(arriving.Position);
+            }
+            yield return Board.Animate(visualPlan,SharedVisualAdapter.ToResult(before,plan,action),weaponEffect);
             Board.Refresh(SharedVisualAdapter.ToBattleState(plan.After));
             if(action.ActorId=="cannon")Board.ShowCellOutlines(plan.After.Telegraph.Select(Grid),new Color(1f,.25f,.12f,.9f));
         }
@@ -458,9 +510,51 @@ namespace VC5PvE.SharedAP
         }
 
 
-        public string VictoryReason => State.Find("cannon")?.Alive==false?"炮座已毁":"三名敌兵已全部击败";
+        public string VictoryReason
+        {
+            get
+            {
+                if(State!=null&&State.Stage==3)return "首领已击败";
+                if(State!=null&&State.Stage==2)
+                    return State.CounterattackStarted&&State.ReinforcementsEntered&&State.SupplyPoint.HasValue&&
+                        State.UnitAt(State.SupplyPoint.Value)!=null&&State.UnitAt(State.SupplyPoint.Value).Player
+                        ?"援军全灭且补给点仍由我方占据":"补给点已守住";
+                if(State!=null&&State.Stage==1)return "路口敌军已击败";
+                return State.Find("cannon")?.Alive==false?"炮座已毁":"三名敌兵已全部击败";
+            }
+        }
 
-        void FinishAction(){Hint=State.Phase==SPhase.Won?VictoryReason+"！":State.Ap==0?"AP 用完了，仍可使用未用的免费短步，再结束回合。":"行动完成。继续选择队员、用牌或基础行动。";}
+        static string CampaignTurnHint(SState state)
+        {
+            string point=state.SupplyPoint.HasValue?SharedRules.Coord(state.SupplyPoint.Value):"补给点";
+            string prefix="第 "+state.Round+" 回合 · AP "+state.Ap+"/6 · ";
+            if(state.Stage==2)
+            {
+                if(state.SupplyBreachCount>0)
+                    return prefix+"据点告急：敌军已连续 "+state.SupplyBreachCount+" 次占据 "+point+
+                        "；本回合结束判定前推开或击倒占点者。";
+                if(!state.CounterattackStarted)
+                    return prefix+"目标：清光初始守军并由我方占据 "+point+"，先到点或最后清敌都可以。";
+                if(!state.ReinforcementsEntered)
+                {
+                    if(state.Round<=state.SupplyClaimedRound)
+                        return prefix+"守住 "+point+"；一波援军（3人）还有一个完整布防回合后入场。";
+                    return prefix+"完整布防回合；守住 "+point+"，一波援军（3人）将在本回合结束后入场并行动。";
+                }
+                int remaining=state.Units.Count(u=>!u.Player&&u.Alive&&
+                    (u.Id=="light1"||u.Id=="assault1"||u.Id=="crossbow2"));
+                return prefix+"守住 "+point+"；援军剩余 "+remaining+"/3 人，清空后由我方占点即可胜利。";
+            }
+            string objective=state.Stage==1?"击败巡兵与弩手":"击败首领";
+            return prefix+"全队 AP 已刷新，补牌完成；当前目标："+objective+"。";
+        }
+
+        void FinishAction()
+        {
+            Hint=State.Phase==SPhase.Won?VictoryReason+"！":State.Stage==2
+                ?CampaignTurnHint(State)+(State.Ap==0?" AP 已用完；仍可使用未用的免费短步，再结束回合。":"")
+                :State.Ap==0?"AP 用完了，仍可使用未用的免费短步，再结束回合。":"行动完成。继续选择队员、用牌或基础行动。";
+        }
         void ResetInput(bool keepDragVisual=false)
         {
             Stage=SharedInputStage.Idle;PendingCardId=null;pending=null;IsDragging=false;ActionMenuVisible=false;hovered=null;Preview=null;inspected=null;previewAction=null;previewExecutorId=null;lastHoveredUnitId=null;lastRangeKey=null;hasHoverExecutorPreview=false;options.Clear();idleMoveCells.Clear();idleAttackCells.Clear();legalExecutorIds.Clear();
@@ -515,7 +609,23 @@ namespace VC5PvE.SharedAP
             foreach(var step in plan.Steps)
             {
                 OnFocusEnemyActionStarted(step.Action);
-                State=step.Before.Clone();State.Phase=SPhase.Enemy;LastSummary=step.Summary;Hint=step.Summary;Render();
+                State=step.Before.Clone();State.Phase=SPhase.Enemy;LastSummary=step.Summary;Hint=step.Summary;
+                if(step.Action!=null&&step.Action.CardId=="reinforcement-arrival")
+                {
+                    // Arrival steps add the unit in After, so create its view from that state
+                    // before Animate resolves ActorId. Start it above its shared-rule spawn cell.
+                    var incoming=step.After==null?null:step.After.Find(step.Action.ActorId);
+                    if(incoming!=null)
+                    {
+                        var visualState=step.Before.Clone();visualState.Units.Add(incoming.Clone());
+                        Board.Refresh(SharedVisualAdapter.ToBattleState(visualState));
+                        var arriving=Board.transform.Find("Units/Unit "+incoming.Id);
+                        if(arriving!=null)arriving.position=Board.World(Grid(incoming.Position))+Vector3.up*1.4f;
+                    }
+                    else RefreshBoard();
+                }
+                else RefreshBoard();
+                Render();
                 var animation=new SPlan{Valid=true,After=step.After,Summary=step.Summary,Path=step.Path};
                 yield return Animate(step.Before,animation,step.Action,step.FiredCells);
                 State=step.After.Clone();State.Phase=SPhase.Enemy;Render();yield return new WaitForSeconds(.18f);
@@ -528,12 +638,13 @@ namespace VC5PvE.SharedAP
             if(fixedTutorial&&tutorialStep==9)tutorialFinished=true;else fixedTutorial=false;
             OnFocusRoundCompleted(plan);
             if(State.Find(SelectedId)==null||!State.Find(SelectedId).Alive)SelectedId=State.Units.FirstOrDefault(u=>u.Player&&u.Alive)?.Id;
-            Hint=State.Phase==SPhase.Player?"第 "+State.Round+" 回合：全队 AP 刷新为 6，补牌完成；注意新的炮击红框。":"战斗结束。";RefreshBoard();Render();
+            Hint=State.Phase==SPhase.Player
+                ?State.Stage>0?CampaignTurnHint(State):"第 "+State.Round+" 回合：全队 AP 刷新为 6，补牌完成；注意新的炮击红框。"
+                :"战斗结束。";RefreshBoard();Render();
         }
         public void Restart(bool demo)
         {
-            StopAllCoroutines();ResetLessons();tutorialSkipped=false;tutorialFinished=false;fixedTutorial=false;tutorialStep=0;ShowRoleDetails=false;State=SharedRules.Create(demo?17:++seed,demo);SelectedId="vanguard";Busy=false;LastSummary="";DiscardIds.Clear();ResetInput();
-            InitializeFocusTutorial(demo);
+            var state=SharedRules.Create(demo?17:++seed,demo);InitializeBattle(state,demo);
             Hint=demo?"固定起手含战技。点术师头像开始首战教学。":"随机起手：保留关键牌，利用短步与普攻补足战术。";RefreshBoard();Render();
         }
         string DropRecipient(Vector2 point,out bool blocked)
@@ -597,6 +708,13 @@ namespace VC5PvE.SharedAP
             if(hud!=null)hud.Render();
         }
         static GridPos Grid(SPos p)=>new GridPos(p.X,p.Y);
+        void InitializeStageBoard(BattleState visual)
+        {
+            Board.CampaignTerrainAtlas = IsCampaign ? Resources.Load<Texture2D>("CampaignPaintedTerrain") : null;
+            Board.ShowEnemyHpValue = IsCampaign;
+            Board.Initialize(visual,ViewCamera);
+            renderedStage=State.Stage;
+        }
         void RefreshBoard()
         {
             if(Board==null)return;
@@ -607,7 +725,17 @@ namespace VC5PvE.SharedAP
                 artillery.Configure(Board);
             }
             artillery.SetWarning(State,State.Phase==SPhase.Player);
-            Board.Refresh(SharedVisualAdapter.ToBattleState(State));Board.ShowCellOutlines(State.Telegraph.Select(Grid),new Color(1f,.25f,.12f,.9f));
+            var visual=SharedVisualAdapter.ToBattleState(State);
+            if(renderedStage!=State.Stage)
+                InitializeStageBoard(visual);
+            else Board.Refresh(visual);
+            Board.ShowCellOutlines(State.Telegraph.Select(Grid),new Color(1f,.25f,.12f,.9f));
+            if(campaignMap==null)
+            {
+                campaignMap=Board.GetComponent<SharedCampaignMapView>();
+                if(campaignMap==null)campaignMap=Board.gameObject.AddComponent<SharedCampaignMapView>();
+            }
+            campaignMap.Refresh(State,Board,ViewCamera,CampaignLandscapes);
             var intent=new EnemyTurnPlan();
             if(State.Phase==SPhase.Player)foreach(var step in SharedRules.EnemyPreview(State).Steps)
                 intent.Actions.Add(SharedVisualAdapter.ToPlan(step.Before,new SPlan{Valid=true,After=step.After,Summary=step.Summary,Path=step.Path},step.Action));

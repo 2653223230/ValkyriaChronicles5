@@ -27,7 +27,7 @@ namespace VC5PvE.SharedAP.Tests
         [Test] public void DemoFixtureHasExactMapAndSharedOpeningBudget()
         {
             Assert.AreEqual(6, state.Ap); Assert.AreEqual(1, state.Round); Assert.AreEqual(SPhase.Player, state.Phase);
-            Assert.AreEqual(new SPos(2, 6), archer.Position); Assert.AreEqual(new SPos(3, 6), vanguard.Position);
+            Assert.AreEqual(new SPos(2, 6), archer.Position); Assert.AreEqual(new SPos(2, 5), vanguard.Position);
             Assert.AreEqual(new SPos(4, 6), mage.Position); Assert.AreEqual(new SPos(2, 3), patrol.Position);
             Assert.AreEqual(new SPos(3, 3), crossbow.Position); Assert.AreEqual(new SPos(3, 2), guard.Position);
             Assert.AreEqual(new SPos(3, 1), cannon.Position);
@@ -43,7 +43,7 @@ namespace VC5PvE.SharedAP.Tests
         [Test] public void PlanIsPureAndDoesNotSpendOrMove()
         {
             var plan = SharedRules.Plan(state, new SAction { Kind = SActionKind.ShortStep, ActorId = vanguard.Id, Destination = new SPos(3, 5) });
-            Assert.IsTrue(plan.Valid); Assert.AreEqual(6, state.Ap); Assert.AreEqual(new SPos(3, 6), vanguard.Position);
+            Assert.IsTrue(plan.Valid); Assert.AreEqual(6, state.Ap); Assert.AreEqual(new SPos(2, 5), vanguard.Position);
             Assert.AreEqual(5, state.Hand.Count); Assert.IsFalse(vanguard.StepUsed);
         }
 
@@ -52,7 +52,7 @@ namespace VC5PvE.SharedAP.Tests
             var beforeRevision = state.Revision; var beforeHand = state.Hand.Count;
             SharedRules.Plan(state, new SAction { Kind = SActionKind.ShortStep, ActorId = vanguard.Id, Destination = new SPos(3, 5) });
             Assert.AreEqual(beforeRevision, state.Revision); Assert.AreEqual(beforeHand, state.Hand.Count);
-            Assert.AreEqual(6, state.Ap); Assert.AreEqual(new SPos(3, 6), vanguard.Position);
+            Assert.AreEqual(6, state.Ap); Assert.AreEqual(new SPos(2, 5), vanguard.Position);
         }
 
         [Test] public void IllegalCardTargetDoesNotSpendApOrConsumeCard()

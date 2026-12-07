@@ -30,6 +30,7 @@ namespace VC5PvE.SharedAP.Tests
         [Test] public void CannonDamagesBothTeamsAndPreviewMatchesResolution()
         {
             var s=SharedRules.Create(17,true);s.Find("patrol").Hp=0;s.Find("guard").Hp=0;
+            s.Find("vanguard").Position=new SPos(3,6); // Keep C6 free for the enemy in the blast.
             s.Find("crossbow").Position=new SPos(2,5);s.Find("archer").Position=new SPos(3,5);
             var preview=SharedRules.EnemyPreview(s);Assert.AreEqual(1,preview.After.Find("crossbow").Hp);Assert.AreEqual(2,preview.After.Find("archer").Hp);
             Assert.AreEqual(6,s.Find("archer").Hp);Assert.IsTrue(SharedRules.EndTurn(s,new string[0]).Valid);
@@ -39,6 +40,7 @@ namespace VC5PvE.SharedAP.Tests
         [Test] public void ForecastTieUsesLowestHpThenTopLeftAndStaysLocked()
         {
             var s=SharedRules.Create(17,true);s.Find("patrol").Hp=0;s.Find("crossbow").Hp=0;
+            s.Find("vanguard").Position=new SPos(3,6); // Two allies form the row-seven cluster under test.
             s.Find("mage").Position=new SPos(6,0);s.Find("mage").Hp=1;
             var next=SharedRules.EnemyPreview(s).After;
             // Two units on row 7 beat the single wounded unit on row 1.

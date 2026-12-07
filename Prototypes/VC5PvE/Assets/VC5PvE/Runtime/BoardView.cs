@@ -9,12 +9,14 @@ namespace VC5PvE
     {
         public const int BoardSize = 8;
         public bool ShowPersonalAp = true;
+        public bool ShowEnemyHpValue;
         public GameObject[] TreePrefabs;
         public GameObject[] RockPrefabs;
         public GameObject[] ShrubPrefabs;
         public GameObject[] RuinPrefabs;
         public Sprite[] UnitSprites;
         public Texture2D GroundAtlas;
+        public Texture2D CampaignTerrainAtlas;
         public Sprite[] ScenerySprites;
 
         [Header("Board palette")]
@@ -94,7 +96,7 @@ namespace VC5PvE
                     view.Initialize(this, viewCamera, UnitSprites);
                     unitViews[unit.Id] = view;
                 }
-                view.SetUnit(unit, ShowPersonalAp);
+                view.SetUnit(unit, ShowPersonalAp, ShowEnemyHpValue);
             }
             RefreshBossTelegraph(state.BossTelegraph, state.Width, state.Height);
 
@@ -514,7 +516,7 @@ namespace VC5PvE
             if (state != null) currentState = state;
         }
 
-        public IEnumerator Animate(ActionPlan plan, ActionResult result)
+        public IEnumerator Animate(ActionPlan plan, ActionResult result, IEnumerator weaponEffect = null)
         {
             if (plan == null || plan.Request == null) yield break;
             UnitView actor;
@@ -537,13 +539,16 @@ namespace VC5PvE
 
                 if (result != null && result.Success)
                 {
-                    if (plan.DamageSummary != null || result.Healing > 0)
+                    if (weaponEffect != null)
+                        yield return weaponEffect;
+                    else if (plan.DamageSummary != null || result.Healing > 0)
                         yield return actor.AnimateAction(recipient, plan.DamageSummary != null, result.Healing > 0);
                     else if (plan.Request.Kind == ActionKind.Card)
                         recipient.PlayStatusEffect(SupportEffectColor(plan.Request.CardId));
                 }
 
-                if (result != null && plan.Request.Kind != ActionKind.BossAoe && (result.Damage > 0 || result.Healing > 0))
+                if (result != null && plan.Request.Kind != ActionKind.BossAoe && (result.Damage > 0 || result.Healing > 0)
+                    && weaponEffect == null)
                 {
                     recipient.ShowFloatingText(result.Damage > 0 ? "-" + result.Damage : "+" + result.Healing,
                         result.Damage > 0 ? new Color(1f, 0.48f, 0.36f) : new Color(0.44f, 1f, 0.72f));
@@ -552,7 +557,7 @@ namespace VC5PvE
                 if (result != null && plan.Request.Kind != ActionKind.BossAoe && result.DamageSummary != null &&
                     result.DamageSummary.Killed && recipient.IsFacilityView)
                     yield return recipient.AnimateDestroyedFacility();
-                if (result != null && result.AreaDamageSummaries != null)
+                if (weaponEffect == null && result != null && result.AreaDamageSummaries != null)
                 {
                     foreach (DamageSummary summary in result.AreaDamageSummaries)
                     {
@@ -646,8 +651,31 @@ namespace VC5PvE
                     sides.Add(a);sides.Add(b);sides.Add(c);sides.Add(b);sides.Add(d);sides.Add(c);
                 }
             }
-            var mesh=new Mesh();mesh.vertices=vertices;mesh.subMeshCount=2;
-            var uv=new Vector2[vertices.Length];for(int i=0;i<uv.Length;i++)uv[i]=new Vector2(.5f+vertices[i].x/10.6f,.5f+vertices[i].z/10.6f);mesh.uv=uv;
+            var mesh=new Mesh();
+            var uv=new Vector2[vertices.Length];for(int i=0;i<uv.Length;i++)uv[i]=new Vector2(.5f+vertices[i].x/10.6f,.5f+vertices[i].z/10.6f);
+            if (CampaignTerrainAtlas != null)
+            {
+                // The cut bank needs upright UVs independent of the top-down grass.
+                sides.Clear();
+                var verts = new List<Vector3>(vertices);
+                var coords = new List<Vector2>(uv);
+                for (int i=0; i<count; i++)
+                {
+                    int next=(i+1)%count, first=verts.Count;
+                    float left=i%2, right=1-left;
+                    for (int ring=0; ring<3; ring++)
+                    {
+                        Vector3 a=vertices[ring*count+i], b=vertices[ring*count+next];
+                        a.y*=.58f; b.y*=.58f;
+                        verts.Add(a); verts.Add(b);
+                        coords.Add(new Vector2(left,1-ring*.5f)); coords.Add(new Vector2(right,1-ring*.5f));
+                    }
+                    for (int k=first; k<first+4; k+=2)
+                        sides.AddRange(new[]{k,k+1,k+2,k+1,k+3,k+2});
+                }
+                vertices=verts.ToArray(); uv=coords.ToArray();
+            }
+            mesh.vertices=vertices;mesh.uv=uv;mesh.subMeshCount=2;
             mesh.SetTriangles(top,0);mesh.SetTriangles(sides,1);mesh.RecalculateNormals();
             var go=new GameObject("Floating island foundation");go.transform.SetParent(boardRoot,false);
             go.AddComponent<MeshFilter>().sharedMesh=mesh;
@@ -1011,7 +1039,14 @@ namespace VC5PvE
             ApplySurface(tileMaterialB, surfaceTexture, .14f);
             ApplySurface(stoneMaterial, stoneTexture, .18f);
             ApplySurface(cliffMaterial, stoneTexture, .12f);
-            if (GroundAtlas != null)
+            if (CampaignTerrainAtlas != null)
+            {
+                ApplyCampaignSwatch(tileMaterialA,0,new Color(.84f,.98f,.83f));
+                ApplyCampaignSwatch(tileMaterialB,0,new Color(.81f,.94f,.80f));
+                ApplyCampaignSwatch(stoneMaterial,1,new Color(.98f,.96f,.90f));
+                ApplyCampaignSwatch(cliffMaterial,2,new Color(.92f,.86f,.75f));
+            }
+            else if (GroundAtlas != null)
             {
                 ApplyAtlas(tileMaterialA, 0f, new Color(.93f,1f,.94f));
                 ApplyAtlas(tileMaterialB, 0f, new Color(.87f,.96f,.88f));
@@ -1025,6 +1060,14 @@ namespace VC5PvE
             ApplySurface(material, GroundAtlas, .08f);
             material.SetTextureScale("_BaseMap", new Vector2(.495f, .99f));
             material.SetTextureOffset("_BaseMap", new Vector2(offset+.0025f,.005f));
+            SetColor(material,tint);
+        }
+
+        private void ApplyCampaignSwatch(Material material, int swatch, Color tint)
+        {
+            ApplySurface(material, CampaignTerrainAtlas, .08f);
+            material.SetTextureScale("_BaseMap",new Vector2(1f/3f-.006f,.98f));
+            material.SetTextureOffset("_BaseMap",new Vector2(swatch/3f+.003f,.01f));
             SetColor(material,tint);
         }
 

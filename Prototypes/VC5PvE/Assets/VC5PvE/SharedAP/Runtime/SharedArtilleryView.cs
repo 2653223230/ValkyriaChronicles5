@@ -121,6 +121,42 @@ namespace VC5PvE.SharedAP
             }
         }
 
+        /// <summary>Shows the arrow tower's rules-triggered interception after the enemy enters its range.</summary>
+        public IEnumerator PlayTowerStrike(SPos tower, SPos target, string targetId, int hpDamage, int shieldAbsorbed, SUnit targetAfter = null)
+        {
+            if (board == null) yield break;
+            if (salvoRoot != null) Destroy(salvoRoot.gameObject);
+            salvoRoot = new GameObject("Arrow tower interception").transform;
+            salvoRoot.SetParent(transform, false);
+            if (shellMaterial == null) shellMaterial = MakeMaterial(new Color(.30f, .88f, 1f, 1f));
+            if (trailMaterial == null) trailMaterial = MakeMaterial(new Color(.22f, .72f, 1f, .86f));
+            Vector3 start = CellCenter(tower) + Vector3.up * 1.22f;
+            Vector3 end = CellCenter(target) + Vector3.up * .62f;
+            GameObject arrow = MakeShell(salvoRoot, trailMaterial, shellMaterial, "Tower arrow", .10f);
+            float elapsed = 0f;
+            while (elapsed < .24f)
+            {
+                if (arrow == null || salvoRoot == null || board == null) yield break;
+                elapsed += Time.deltaTime;
+                arrow.transform.position = Vector3.Lerp(start, end, Mathf.Clamp01(elapsed / .24f));
+                yield return null;
+            }
+            if (arrow != null) Destroy(arrow);
+            ShowImpact(end);
+            var targetTransform = board.transform.Find("Units/Unit " + targetId);
+            var targetView = targetTransform == null ? null : targetTransform.GetComponent<UnitView>();
+            if (targetView != null)
+            {
+                if (targetAfter != null) targetView.UpdateHealthDisplay(targetAfter.Hp, targetAfter.MaxHp, targetAfter.Shield);
+                targetView.PlayStatusEffect(new Color(.35f, .86f, 1f));
+                string damage = hpDamage > 0 ? "-" + hpDamage : "BLOCKED";
+                if (shieldAbsorbed > 0) damage += "  S" + shieldAbsorbed;
+                targetView.ShowFloatingText(damage, new Color(.42f, .88f, 1f));
+            }
+            yield return new WaitForSeconds(.10f);
+            ClearSalvo();
+        }
+
         void Update()
         {
             if (!warningEnabled || warningShells.Count == 0 || warningCells.Length == 0) return;

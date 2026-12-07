@@ -26,10 +26,43 @@ namespace VC5PvE.SharedAP
             if (unit == null) return "无执行者";
             switch (unit.Role)
             {
-                case SRole.Vanguard: return "推开相邻敌人 1 格（后一格须为空；炮座不移动），自身获得至少 2 护盾";
-                case SRole.Archer: return "架弩：下一击伤害 +2、射程 +1；移动会解除，未使用时于下次己方回合结束时解除";
-                case SRole.Mage: return "星火爆裂：消耗 1 AP，点选 2 格内可见敌人；目标及其四邻可见敌人各受 2 点伤害";
+                case SRole.Vanguard: return "冲撞 · 1 AP：推相邻敌人 1 格（后一格须空；炮座不移动），自己护盾补至至少 2。推不开也得盾。";
+                case SRole.Archer: return "架弩 · 1 AP：下一次攻击主目标 +2 伤害、射程 +1；移动解除。未使用时于下个己方回合结束时解除。";
+                case SRole.Mage: return "星火爆裂 · 1 AP：选 2 格内可见的敌人或空地。本格与四邻可见敌人各受 2 点伤害，友军安全。至少命中一敌才能发动。";
                 default: return "无角色战技";
+            }
+        }
+
+        public static string TalentName(SRole role)
+        {
+            switch (role)
+            {
+                case SRole.Archer: return "接应";
+                case SRole.Vanguard: return "开路";
+                case SRole.Mage: return "余波";
+                default: return "无本领";
+            }
+        }
+
+        public static string TalentShort(SRole role)
+        {
+            switch (role)
+            {
+                case SRole.Archer: return "每轮首次攻击被队友打伤过的敌人，抽 1 张。";
+                case SRole.Vanguard: return "每轮首次推走敌人，返还 1 AP。";
+                case SRole.Mage: return "一击打伤至少两敌，抽 1 张。每轮限一次。";
+                default: return "";
+            }
+        }
+
+        public static string TalentDetails(SRole role)
+        {
+            switch (role)
+            {
+                case SRole.Archer: return "主目标须在本轮先被其他队员打掉生命。射手武器命中后抽 1 张，不要求击倒；可同时触发乘胜追击。";
+                case SRole.Vanguard: return "冲撞实际改变敌人格位时触发；顶住不能推开的敌人只得盾，不触发也不占用本轮机会。";
+                case SRole.Mage: return "武器溅射或战技均可触发。同一次行动须让至少两个不同敌人扣生命；只打盾不算。抽当前牌组下一张。";
+                default: return "";
             }
         }
 
@@ -48,6 +81,10 @@ namespace VC5PvE.SharedAP
             if (unit == null) return "无执行者";
             switch (card)
             {
+                case SCard.Pursuit:
+                    return AttackCopy(unit,0) + "\n击倒敌人返还 1 AP，一次攻击至多返还一次。";
+                case SCard.Dash:
+                    return unit.Role == SRole.Archer && unit.Braced ? "移动 1–3 格，解除架弩。" : "移动 1–3 格。";
                 case SCard.Attack:
                     return AttackCopy(unit,0);
                 case SCard.Heavy:

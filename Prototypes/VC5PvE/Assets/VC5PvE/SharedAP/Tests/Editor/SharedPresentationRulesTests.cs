@@ -111,7 +111,8 @@ namespace VC5PvE.SharedAP.Tests
             StringAssert.Contains("架弩", SharedRoleInfo.Skill(archer));
             StringAssert.Contains("星火爆裂", SharedRoleInfo.Skill(mage));
             StringAssert.Contains("四邻可见敌人各受 2 点伤害", SharedRoleInfo.Skill(mage));
-            StringAssert.Contains("星火爆裂", SharedRules.CardText(SCard.Skill));
+            StringAssert.Contains("空地", SharedRoleInfo.Skill(mage));
+            StringAssert.Contains("战技", SharedRules.CardText(SCard.Skill));
 
             var heavy = SharedRoleInfo.CardEffect(mage, SCard.Heavy);
             StringAssert.Contains("主目标", heavy);
