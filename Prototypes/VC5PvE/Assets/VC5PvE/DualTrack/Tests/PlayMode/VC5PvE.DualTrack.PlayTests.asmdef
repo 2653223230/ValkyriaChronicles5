@@ -1,0 +1,14 @@
+{
+  "name": "VC5PvE.DualTrack.PlayTests",
+  "references": [
+    "VC5PvE.DualTrack.Runtime",
+    "VC5PvE.DualTrack.Rules",
+    "VC5PvE.Runtime",
+    "UnityEngine.UI",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

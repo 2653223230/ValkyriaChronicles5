@@ -1,0 +1,12 @@
+{
+  "name": "VC5PvE.DualTrack.EditModeTests",
+  "references": [
+    "VC5PvE.DualTrack.Rules",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

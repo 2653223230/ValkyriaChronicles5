@@ -31,7 +31,10 @@ namespace VC5PvE
         private Transform factionRing;
         private LineRenderer selectionRing;
         private LineRenderer statusRing, statusRingOuter;
+        private LineRenderer shieldAuraRing;
         private Transform hpFill, hpBack, apRoot;
+        private Transform hpValueBack;
+        private TextMesh hpValueText;
         private readonly Transform[] apDiamonds = new Transform[8];
         private Transform statusMark, statusInspire, statusShield;
         private readonly Renderer[][] apParts = new Renderer[8][];
@@ -45,10 +48,12 @@ namespace VC5PvE
         private float statusTime;
         private float landingTime;
         private bool spriteInMotion;
+        private float weaponTilt;
         private bool selected;
         private bool executorHighlighted;
         private bool isFacility;
         private bool showPersonalAp = true;
+        private bool showEnemyHpValue;
         private float selectionPulse;
 
         public string UnitId { get { return unit != null ? unit.Id : null; } }
@@ -83,10 +88,11 @@ namespace VC5PvE
             CreateVisuals();
         }
 
-        public void SetUnit(UnitState state, bool showPersonalAp = true)
+        public void SetUnit(UnitState state, bool showPersonalAp = true, bool showEnemyHpValue = false)
         {
             unit = state;
             this.showPersonalAp = showPersonalAp;
+            this.showEnemyHpValue = showEnemyHpValue;
             if (state == null || !state.IsAlive)
             {
                 SetExecutorHighlight(false);
@@ -118,11 +124,7 @@ namespace VC5PvE
             if (executorOutlineRenderer != null) executorOutlineRenderer.enabled = !isFacility && executorHighlighted;
             UpdateHeadIndicators();
 
-            float health = state.MaxHp > 0 ? Mathf.Clamp01((float)state.Hp / state.MaxHp) : 0f;
-            hpFill.localScale = new Vector3(health * .78f, .065f, .02f);
-            hpFill.localPosition = new Vector3(-.39f + health * .39f, .09f, .025f);
-            SetIndicatorColor(hpFill.GetComponent<Renderer>(),HealthBarColor.Evaluate(health));
-            hpBack.localPosition = new Vector3(0f, .09f, 0f);
+            UpdateHealthDisplay(state.Hp, state.MaxHp, state.Shield);
             int ap = Mathf.Clamp(state.Ap, 0, apDiamonds.Length);
             apRoot.gameObject.SetActive(!isFacility && showPersonalAp);
             apRoot.localPosition = new Vector3(0f, .24f, .015f);
@@ -150,6 +152,36 @@ namespace VC5PvE
             if(next!=PreviewApCost)apPreviewStarted=Time.unscaledTime;
             PreviewApCost=next;
             UpdateApPreview();
+        }
+
+        /// <summary>Updates only the existing health bar, campaign enemy value, and shield marker.</summary>
+        public void UpdateHealthDisplay(int hp, int maxHp, int shield)
+        {
+            if (hpFill == null || unit == null) return;
+            float health = maxHp > 0 ? Mathf.Clamp01((float)hp / maxHp) : 0f;
+            hpFill.localScale = new Vector3(health * .78f, .065f, .02f);
+            hpFill.localPosition = new Vector3(-.39f + health * .39f, .09f, .025f);
+            SetIndicatorColor(hpFill.GetComponent<Renderer>(), HealthBarColor.Evaluate(health));
+            if (hpBack != null) hpBack.localPosition = new Vector3(0f, .09f, 0f);
+            bool showHpValue = showEnemyHpValue && unit.Team == Team.Enemy;
+            if (hpValueBack != null)
+            {
+                hpValueBack.gameObject.SetActive(showHpValue);
+                if (showHpValue)
+                    hpValueBack.localScale = new Vector3(shield > 0 ? 1.56f : .92f, .24f, .035f);
+            }
+            if (hpValueText != null)
+            {
+                hpValueText.gameObject.SetActive(showHpValue);
+                if (showHpValue)
+                    hpValueText.text = shield > 0 ? (hp + "/" + maxHp + " [盾" + shield + "]") : (hp + " / " + maxHp);
+            }
+            if (statusShield != null) statusShield.gameObject.SetActive(shield > 0);
+            if (shieldAuraRing != null)
+            {
+                shieldAuraRing.enabled = shield > 0;
+                if (shield > 0) SetLineColor(shieldAuraRing, new Color(.34f, .86f, 1f, .82f));
+            }
         }
         private void UpdateApPreview()
         {
@@ -267,7 +299,7 @@ namespace VC5PvE
             landingTime = .2f;
         }
 
-        public IEnumerator AnimateAction(UnitView recipient, bool offensive, bool healing)
+        public IEnumerator AnimateAction(UnitView recipient, bool offensive, bool healing, bool showHitPulse = true)
         {
             if (recipient == null) yield break;
             Vector2 direction = ScreenDirection(recipient);
@@ -281,7 +313,7 @@ namespace VC5PvE
 
             if (offensive)
             {
-                recipient.PlayStatusEffect(new Color(1f, .48f, .30f));
+                if (showHitPulse) recipient.PlayStatusEffect(new Color(1f, .48f, .30f));
                 bool ranged = unit != null && (unit.AttackRange > 1 || unit.Role == UnitRole.Mage || unit.Role == UnitRole.Shooter);
                 if (ranged)
                     yield return AnimateProjectile(recipient, unit != null && unit.Role == UnitRole.Mage
@@ -319,6 +351,11 @@ namespace VC5PvE
             var go = new GameObject("Floating combat text");
             go.transform.SetParent(transform, false);
             go.transform.localPosition = new Vector3(0f, CharacterHeight + .42f, -.02f);
+            if (showEnemyHpValue && unit.Team == Team.Enemy && viewCamera != null)
+            {
+                go.transform.position = indicatorRoot.position + viewCamera.transform.right * .42f + viewCamera.transform.up * .49f;
+                go.transform.SetParent(transform.parent, true);
+            }
             var mesh = go.AddComponent<TextMesh>();
             mesh.text = text;
             mesh.fontSize = 46;
@@ -326,6 +363,13 @@ namespace VC5PvE
             mesh.anchor = TextAnchor.MiddleCenter;
             mesh.alignment = TextAlignment.Center;
             mesh.color = color;
+            if (showEnemyHpValue && unit.Team == Team.Enemy)
+            {
+                mesh.characterSize = .070f;
+                mesh.fontStyle = FontStyle.Bold;
+                mesh.color = new Color(.46f,.14f,.10f);
+                mesh.GetComponent<MeshRenderer>().sortingOrder = 30;
+            }
             var floating = go.AddComponent<FloatingTextView>();
             floating.Initialize(viewCamera);
         }
@@ -335,7 +379,8 @@ namespace VC5PvE
             if (viewCamera == null) viewCamera = Camera.main;
             if (viewCamera != null && billboard != null)
             {
-                billboard.rotation = Quaternion.LookRotation(-viewCamera.transform.forward,viewCamera.transform.up);
+                billboard.rotation = Quaternion.LookRotation(-viewCamera.transform.forward,viewCamera.transform.up)
+                    * Quaternion.AngleAxis(weaponTilt, Vector3.forward);
             }
 
             float time = Time.time;
@@ -439,6 +484,19 @@ namespace VC5PvE
             indicatorRoot.SetParent(transform, false);
             hpBack = MakeBar("HP bar frame", new Vector3(0f, .09f, 0f), new Vector3(.86f, .10f, .03f), new Color(.035f, .08f, .075f, .95f));
             hpFill = MakeBar("HP bar", new Vector3(-.39f, .09f, .025f), new Vector3(.78f, .065f, .02f), new Color(.34f, .9f, .57f));
+            hpValueBack = MakeBar("HP value backing", new Vector3(0f, .285f, .01f), new Vector3(.92f, .24f, .035f), new Color(.035f, .028f, .026f, .98f));
+            var hpValueObject = new GameObject("HP current and maximum");
+            hpValueText = hpValueObject.AddComponent<TextMesh>();
+            hpValueText.text = "";
+            hpValueText.fontSize = 42;
+            hpValueText.characterSize = .055f;
+            hpValueText.anchor = TextAnchor.MiddleCenter;
+            hpValueText.alignment = TextAlignment.Center;
+            hpValueText.color = new Color(.97f, .97f, .90f);
+            hpValueText.transform.SetParent(indicatorRoot, false);
+            hpValueText.transform.localPosition = new Vector3(0f, .285f, .044f);
+            hpValueText.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            hpValueText.gameObject.SetActive(false);
             var apParent = new GameObject("AP diamonds");
             apRoot = apParent.transform;
             apRoot.SetParent(indicatorRoot, false);
@@ -467,6 +525,9 @@ namespace VC5PvE
             statusRingOuter = CreateBillboardRing("Status pulse outer", .36f, .022f);
             statusRing.enabled = false;
             statusRingOuter.enabled = false;
+            shieldAuraRing = CreateBillboardRing("Shield protective aura", .60f, .055f);
+            shieldAuraRing.transform.localPosition = new Vector3(0f, .84f, .02f);
+            shieldAuraRing.enabled = false;
         }
 
         private SpriteRenderer CreateExecutorLayer(string label, int sortingOffset, float scale, float depth, Color color)
@@ -530,6 +591,14 @@ namespace VC5PvE
             float scale = Mathf.Min(CharacterHeight / size.y, CharacterMaxWidth / size.x);
             float roleScale = unit != null && unit.Role == UnitRole.Boss ? 1.24f : 1f;
             return new Vector3(scale * roleScale, scale * roleScale, 1f);
+        }
+
+        public void SetWeaponPose(Vector3 offset, float tilt)
+        {
+            if (spriteRenderer == null) return;
+            spriteInMotion = offset.sqrMagnitude > .000001f || Mathf.Abs(tilt) > .001f;
+            weaponTilt = tilt;
+            spriteRenderer.transform.localPosition = Vector3.up * FootHeight + offset;
         }
 
         private IEnumerator AnimateMeleeLunge(Vector2 direction)
@@ -931,7 +1000,7 @@ namespace VC5PvE
             age += Time.deltaTime;
             transform.localPosition += Vector3.up * Time.deltaTime * .72f;
             if (viewCamera == null) viewCamera = Camera.main;
-            if (viewCamera != null) transform.rotation = Quaternion.LookRotation(viewCamera.transform.position - transform.position, Vector3.up);
+            if (viewCamera != null) transform.rotation = viewCamera.transform.rotation;
             TextMesh text = GetComponent<TextMesh>();
             if (text != null) { Color c = text.color; c.a = Mathf.Clamp01(1f - age / .8f); text.color = c; }
             if (age >= .8f) Destroy(gameObject);

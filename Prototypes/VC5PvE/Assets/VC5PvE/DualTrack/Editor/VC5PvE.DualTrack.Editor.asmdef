@@ -1,0 +1,11 @@
+{
+  "name": "VC5PvE.DualTrack.Editor",
+  "references": [
+    "VC5PvE.DualTrack.Runtime",
+    "VC5PvE.DualTrack.Rules",
+    "VC5PvE.SharedAP.Runtime",
+    "VC5PvE.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime"
+  ],
+  "includePlatforms": ["Editor"]
+}

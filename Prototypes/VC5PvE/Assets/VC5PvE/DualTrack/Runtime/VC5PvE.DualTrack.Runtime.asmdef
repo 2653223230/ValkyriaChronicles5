@@ -1,0 +1,12 @@
+{
+  "name": "VC5PvE.DualTrack.Runtime",
+  "references": [
+    "VC5PvE.DualTrack.Rules",
+    "VC5PvE.SharedAP.Runtime",
+    "VC5PvE.SharedAP.Rules",
+    "VC5PvE.Runtime",
+    "VC5PvE.Rules",
+    "UnityEngine.UI"
+  ],
+  "autoReferenced": true
+}
