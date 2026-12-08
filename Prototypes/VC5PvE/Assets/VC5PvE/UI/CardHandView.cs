@@ -77,11 +77,15 @@ namespace VC5PvE
             }
             float cardWidth = WatercolorCampaign ? 157f * 1.5f : 216f;
             float cardHeight = WatercolorCampaign ? 137f * 1.5f : 184f;
+            float cardScale = (WatercolorCampaign && cards.Count >= 5 && root.rect.width > 0f)
+                ? Mathf.Clamp((root.rect.width - (cards.Count - 1) * 8f) / (cards.Count * cardWidth), .74f, 1f)
+                : 1f;
+            float effWidth = cardWidth * cardScale;
             float spacing = cards.Count <= 1 ? 0f : WatercolorCampaign
-                ? Mathf.Min(cardWidth + 8f * 1.5f, Mathf.Max(0f, root.rect.width - cardWidth) / (cards.Count - 1))
+                ? Mathf.Min(effWidth + (cardScale < .99f ? 8f : 12f), Mathf.Max(0f, root.rect.width - effWidth) / (cards.Count - 1))
                 : Mathf.Min(230f, Mathf.Max(0f, root.rect.width - cardWidth) / (cards.Count - 1));
             float firstX = WatercolorCampaign
-                ? (cards.Count <= 1 ? (root.rect.width - cardWidth) * .5f : (root.rect.width - (cardWidth + spacing * (cards.Count - 1))) * .5f)
+                ? (cards.Count <= 1 ? (root.rect.width - effWidth) * .5f : (root.rect.width - (effWidth + spacing * (cards.Count - 1))) * .5f)
                 : 0f;
             for(int i=0;i<cards.Count;i++)
             {
@@ -89,6 +93,7 @@ namespace VC5PvE
                 Color paper=WatercolorCampaign?new Color32(255,245,226,255):SharedPaper.Paper;
                 Color edge=card.HighlightGold?new Color32(245,190,52,255):(WatercolorCampaign?new Color32(220,190,151,255):SharedPaper.Edge);
                 var r=BattleHud.Panel(root,card.Name,firstX+i*spacing,0,cardWidth,cardHeight,paper,edge);
+                if (cardScale < .999f) r.localScale = Vector3.one * cardScale;
                 var group=r.gameObject.AddComponent<CanvasGroup>();group.alpha=card.Usable?1f:.85f;
                 var button=r.gameObject.AddComponent<Button>();button.targetGraphic=r.GetComponent<Image>();button.interactable=enabled;
                 button.onClick.AddListener(()=>Selected?.Invoke(id));

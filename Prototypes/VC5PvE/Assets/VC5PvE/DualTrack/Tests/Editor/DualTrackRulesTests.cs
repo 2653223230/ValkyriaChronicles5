@@ -97,10 +97,12 @@ namespace VC5PvE.DualTrack.Tests
 
             var s2 = DualTrackCampaign.CreateStage2(29, deck, reward.Id);
             Assert.That(s2.Hand.Any(c => c.Id == reward.Id), Is.True);
+            Assert.That(s2.Hand.Any(c => c.Kind == DCard.FieldWit), Is.True);
+            Assert.That(s2.Deck.Take(2).Any(c => c.Kind == DCard.CrossPincer), Is.True);
             Assert.That(s2.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(6));
             Assert.That(s2.Stage2WaveSpawned, Is.True);
-            AssertDeployment(s2, "heavy_guard", new DPos(3, 1), 10);
-            Assert.That(s2.FindUnit("heavy_guard").Shield, Is.EqualTo(4));
+            AssertDeployment(s2, "heavy_guard", new DPos(3, 1), 6);
+            Assert.That(s2.FindUnit("heavy_guard").Shield, Is.EqualTo(8));
             AssertDeployment(s2, "patrol_1", new DPos(3, 2), 8);
             AssertDeployment(s2, "patrol_2", new DPos(4, 2), 8);
             AssertDeployment(s2, "scout_1", new DPos(1, 3), 5);
@@ -118,8 +120,8 @@ namespace VC5PvE.DualTrack.Tests
             Assert.That(end.Valid, Is.True, end.Reason);
             Assert.That(end.After.Round, Is.EqualTo(2));
             Assert.That(end.After.Stage2WaveSpawned, Is.True);
-            Assert.That(end.After.FindUnit("heavy_guard")?.Hp, Is.EqualTo(10));
-            Assert.That(end.After.FindUnit("heavy_guard")?.Shield, Is.EqualTo(4));
+            Assert.That(end.After.FindUnit("heavy_guard")?.Hp, Is.EqualTo(6));
+            Assert.That(end.After.FindUnit("heavy_guard")?.Shield, Is.EqualTo(8));
             Assert.That(end.After.Units.Any(u => u.Id == "crossbow_2" || u.Id == "scout_3"), Is.False);
         }
 
@@ -371,7 +373,7 @@ namespace VC5PvE.DualTrack.Tests
             var plan = DualTrackRules.Apply(s, new DAction { Kind = DActionKind.PlayCard, CardId = pincer.Id, TargetId = guard.Id });
             Assert.That(plan.Valid, Is.True);
             Assert.That(plan.FlankedBonus, Is.True);
-            Assert.That(plan.ShieldBroken, Is.EqualTo(4));
+            Assert.That(plan.ShieldBroken, Is.EqualTo(8));
             Assert.That(s.FindUnit("heavy_guard").Shield, Is.EqualTo(0));
         }
 

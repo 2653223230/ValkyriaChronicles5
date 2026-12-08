@@ -33,6 +33,7 @@ namespace VC5PvE.DualTrack
         public Texture2D GroundAtlas;
         public Texture2D[] CampaignLandscapes;
         public bool AutoStartOnAwake = true;
+        public bool ShowTitleScreenOnStart = true;
 
         public DState State { get; private set; }
         public BoardView Board { get; private set; }
@@ -57,8 +58,10 @@ namespace VC5PvE.DualTrack
         public string TopBannerHint { get; private set; } = "";
 
         public int TutorialStep { get; private set; }
+        public bool IsTitleScreenOpen { get; private set; }
         public bool TutorialModalConfirmSkip { get; private set; }
         public bool ShowStage2BasicUnlockPopup { get; private set; }
+        public bool ChoosingStage2ReplayReward { get; private set; }
         public bool TutorialAllowsEndTurn => TutorialStep == 0;
         public bool IsHudHandVisible => State != null && !State.HandHidden && (TutorialStep == 0 || TutorialStep >= 7);
         public bool IsHudEnergyVisible => State != null && (TutorialStep == 0 || TutorialStep >= 8);
@@ -103,7 +106,7 @@ namespace VC5PvE.DualTrack
             ? null
             : State.Hand.FirstOrDefault(c => c.Id == ActiveCardId);
 
-        bool CanAct => State != null && !Busy &&
+        bool CanAct => State != null && !Busy && !IsTitleScreenOpen &&
             (State.Phase == DPhase.Player || State.Phase == DPhase.DiscardingForCard) &&
             !TutorialModalConfirmSkip && !ShowStage2BasicUnlockPopup;
 
@@ -112,7 +115,7 @@ namespace VC5PvE.DualTrack
             if (AutoStartOnAwake)
             {
                 BuildPresentation();
-                StartNewCampaign(false);
+                StartNewCampaign(false, showTitle: ShowTitleScreenOnStart);
             }
         }
 
@@ -202,10 +205,11 @@ namespace VC5PvE.DualTrack
             RefreshAllVisuals();
         }
 
-        public void StartNewCampaign(bool skipTutorial = false)
+        public void StartNewCampaign(bool skipTutorial = false, bool showTitle = false)
         {
             StopAllCoroutines();
             Busy = false;
+            IsTitleScreenOpen = showTitle;
             runSeed = 17;
             campaignDeck = DualTrackCampaign.CreateInitialDeck();
             var stage1 = DualTrackCampaign.CreateStage1(runSeed, campaignDeck);
@@ -213,6 +217,18 @@ namespace VC5PvE.DualTrack
                 DualTrackCampaign.AdvanceStage1ToAct2(stage1);
             stageSnapshot = stage1.Clone();
             LoadBattleState(stage1, startTutorial: !skipTutorial);
+            if (showTitle) Hud?.TitleOverlay?.ShowImmediate();
+            else Hud?.TitleOverlay?.HideImmediate();
+        }
+
+        public void DismissTitleAndBegin(bool skipTutorial)
+        {
+            IsTitleScreenOpen = false;
+            Hud?.TitleOverlay?.HideImmediate();
+            if (skipTutorial)
+                StartNewCampaign(skipTutorial: true, showTitle: false);
+            else
+                RefreshAllVisuals();
         }
 
         public void ChooseStage1Reward(DCard chosen)
@@ -234,6 +250,28 @@ namespace VC5PvE.DualTrack
             RefreshAllVisuals();
         }
 
+        public void OpenStage2RewardRepick()
+        {
+            if (Busy || State == null || State.Stage < 2 || State.Phase != DPhase.Won) return;
+            ChoosingStage2ReplayReward = true;
+            Hud?.Render();
+        }
+
+        public void ReplayStage2WithReward(DCard chosen)
+        {
+            if (Busy) return;
+            ChoosingStage2ReplayReward = false;
+            runSeed += 17;
+            campaignDeck = DualTrackCampaign.CreateInitialDeck();
+            var rewardInst = new DCardInstance { Id = "dt-reward-s1", Kind = chosen };
+            campaignDeck.Add(rewardInst);
+            var stage2 = DualTrackCampaign.CreateStage2(runSeed + 101, campaignDeck, rewardInst.Id);
+            stageSnapshot = stage2.Clone();
+            LoadBattleState(stage2, startTutorial: false);
+            TopBannerHint = "第 2 关 · 乱石山谷：新牌「" + DualTrackCopy.CardName(chosen) + "」已上手，换种套路再战！";
+            RefreshAllVisuals();
+        }
+
         public void RetryCurrentStage()
         {
             if (Busy || stageSnapshot == null) return;
@@ -249,6 +287,7 @@ namespace VC5PvE.DualTrack
             State = next;
             TutorialModalConfirmSkip = false;
             ShowStage2BasicUnlockPopup = false;
+            ChoosingStage2ReplayReward = false;
             TutorialStep = startTutorial ? 1 : 0;
             SelectedUnitId = null;
             InspectedUnitId = null;
@@ -334,6 +373,7 @@ namespace VC5PvE.DualTrack
                 {
                     hoveredCell = null;
                     ClearLivePreview();
+                    PreviewOverlay?.ClearEnemyThreatCells();
                 }
                 return;
             }
@@ -352,6 +392,7 @@ namespace VC5PvE.DualTrack
                 {
                     hoveredCell = null;
                     ClearLivePreview();
+                    PreviewOverlay?.ClearEnemyThreatCells();
                 }
                 return;
             }
@@ -595,9 +636,11 @@ namespace VC5PvE.DualTrack
                 TutorialStep = 16;
             else if (TutorialStep == 16 && (playedKind == DCard.CrossPincer || plan.TriggeredAct3Transition))
             {
-                TutorialStep = 17;
+                TutorialStep = 0;
                 SelectedUnitId = "vanguard";
                 InspectedUnitId = "vanguard";
+                TopBannerHint = "教学完成！全部遮罩已撤除 — 用刚抽到的牌和战技自由解决 2 名追兵吧！";
+                return;
             }
 
             SyncTutorialBanner();
@@ -608,19 +651,10 @@ namespace VC5PvE.DualTrack
             if (Busy || TutorialStep <= 0) return;
             DualTrackCopy.TutorialBeat(TutorialStep, out _, out _, out _, out bool isIntro);
             if (!isIntro) return;
-            if (TutorialStep >= 19)
-            {
-                TutorialStep = 0;
-                PreviewOverlay?.ClearFlankHintCells();
-                SelectUnitInternal("vanguard");
-                TopBannerHint = "教学完成！全部遮罩已撤除 — 用刚抽到的牌和战技自由解决 2 名追兵吧！";
-                RefreshAllVisuals();
-                return;
-            }
             TutorialStep++;
-            if (TutorialStep == 4 || TutorialStep == 17 || TutorialStep == 18 || TutorialStep == 19)
+            if (TutorialStep == 4)
             {
-                SelectedUnitId = "vanguard";
+                SelectedUnitId = null;
                 InspectedUnitId = "vanguard";
             }
             SyncTutorialBanner();
@@ -759,6 +793,7 @@ namespace VC5PvE.DualTrack
             if (u == null || !u.Alive || !u.Player)
             {
                 Board?.ClearHighlights();
+                PreviewOverlay?.ClearAttackableTargets();
                 return;
             }
 
@@ -804,6 +839,15 @@ namespace VC5PvE.DualTrack
             Board?.ShowSharedBasicActions(
                 freeMoveCells.Select(ToGrid),
                 freeAttackCells.Select(ToGrid));
+
+            // F20: Float crisp orange-red reticles above every attackable enemy or barrel!
+            var reticleTargets = freeAttackCells.Where(c =>
+            {
+                var occ = State.UnitAt(c);
+                return (occ != null && !occ.Player && occ.Alive) ||
+                       State.BlockingPropAt(c)?.Kind == DPropKind.ExplosiveBarrel;
+            });
+            PreviewOverlay?.SetAttackableTargets(reticleTargets);
         }
 
         void OnBoardCellClicked(DPos cell)
@@ -866,14 +910,31 @@ namespace VC5PvE.DualTrack
                 }
             }
 
-            // 4. Otherwise inspect clicked Enemy or Tactical Prop on the simplified left Info Card!
+            // 4. Otherwise inspect clicked Enemy or Tactical Prop on the left Info Card WITHOUT losing current hero selection!
             if (TutorialStep == 0)
             {
                 if (unitAtCell != null && !unitAtCell.Player)
                 {
                     InspectedUnitId = unitAtCell.Id;
                     InspectedPropCell = null;
-                    TopBannerHint = "正在查看：" + unitAtCell.Name + "（见左侧说明卡）";
+                    if (actor != null && actor.Alive && actor.Player && !actor.AttackUsed)
+                    {
+                        var probe = DualTrackRules.Plan(State, new DAction
+                        {
+                            Kind = DActionKind.FreeAttack,
+                            ActorId = actor.Id,
+                            TargetId = unitAtCell.Id,
+                            TargetCell = cell,
+                            AttackMode = GetAttackModeForUnit(actor.Id)
+                        });
+                        TopBannerHint = !string.IsNullOrEmpty(probe.Reason)
+                            ? (actor.Name + " 暂无法攻击 " + unitAtCell.Name + "：" + probe.Reason + "（已保留当前选中）")
+                            : ("正在查看：" + unitAtCell.Name + "（见左侧说明卡）");
+                    }
+                    else
+                    {
+                        TopBannerHint = "正在查看：" + unitAtCell.Name + "（见左侧说明卡）";
+                    }
                     if (unitAtCell.Shield > 0 && State.Hand.Any(c => c.Kind == DCard.CrossPincer))
                         PreviewOverlay?.SetFlankHintCells(DualTrackRules.CrossPincerFlankHintCells(State, unitAtCell));
                     else
@@ -892,6 +953,7 @@ namespace VC5PvE.DualTrack
         void UpdateHoverPreviewAtCell(DPos cell)
         {
             ClearLivePreview();
+            PreviewOverlay?.ClearEnemyThreatCells();
             if (!CanAct || State.Phase != DPhase.Player) return;
 
             if (ActiveCard != null)
@@ -906,10 +968,15 @@ namespace VC5PvE.DualTrack
                 return;
             }
 
+            var occupant = State.UnitAt(cell);
+
+            // F20: Hovering any alive enemy highlights their next-turn movement + attack threat range!
+            if (TutorialStep == 0 && occupant != null && !occupant.Player && occupant.Alive)
+                PreviewOverlay?.SetEnemyThreatCells(ComputeEnemyThreatCells(occupant));
+
             var actor = State.FindUnit(SelectedUnitId);
             if (actor == null || !actor.Alive || !actor.Player) return;
 
-            var occupant = State.UnitAt(cell);
             if (occupant != null && occupant.Player) return;
 
             // F10: 100% consistent with OnBoardCellClicked! Move tile shows move preview unless in PureAimMode.
@@ -1405,8 +1472,38 @@ namespace VC5PvE.DualTrack
             highlightedAllies.Clear();
             ClearLivePreview();
             PreviewOverlay?.ClearFlankHintCells();
+            PreviewOverlay?.ClearAttackableTargets();
+            PreviewOverlay?.ClearEnemyThreatCells();
             if (!keepHandDrag) Hud?.CancelDragVisuals();
             Board?.ShowExecutors(null);
+        }
+
+        List<DPos> ComputeEnemyThreatCells(DUnit enemy)
+        {
+            var result = new HashSet<DPos>();
+            if (State == null || enemy == null || !enemy.Alive) return new List<DPos>();
+            int moveRange = DualTrackRules.MoveRange(enemy);
+            int atkRange = DualTrackRules.WeaponRange(enemy);
+            var standCells = new List<DPos> { enemy.Position };
+            foreach (var kv in DualTrackRules.ReachablePaths(State, enemy, moveRange))
+                standCells.Add(kv.Key);
+
+            foreach (var from in standCells)
+            {
+                for (int dy = -atkRange; dy <= atkRange; dy++)
+                {
+                    for (int dx = -atkRange; dx <= atkRange; dx++)
+                    {
+                        int d = System.Math.Abs(dx) + System.Math.Abs(dy);
+                        if (d == 0 || d > atkRange) continue;
+                        var target = from.Offset(dx, dy);
+                        if (!DualTrackRules.Inside(target)) continue;
+                        if (DualTrackRules.HasSight(State, from, target))
+                            result.Add(target);
+                    }
+                }
+            }
+            return result.ToList();
         }
 
         void ShowLivePreview(DPlan plan)
@@ -1452,11 +1549,11 @@ namespace VC5PvE.DualTrack
                 return true;
             }
 
-            StartCoroutine(PlayActionSequence(before, plan, action));
+            StartCoroutine(PlayActionSequence(before, plan, action, playedCardKind));
             return true;
         }
 
-        IEnumerator PlayActionSequence(DState before, DPlan plan, DAction action)
+        IEnumerator PlayActionSequence(DState before, DPlan plan, DAction action, DCard? playedCardKind)
         {
             Busy = true;
             Board.ClearHighlights();
@@ -1483,15 +1580,32 @@ namespace VC5PvE.DualTrack
                 }
             }
 
-            // Beat 2: Attack lunge
+            // Beat 2: CrossPincer Cut-in + Shield Shatter + Role-Specific Attack VFX (F24)
+            if (playedCardKind == DCard.CrossPincer && (plan.FlankedBonus || plan.ShieldBroken > 0))
+            {
+                PlaySfx(0, .62f);
+                if (Hud != null)
+                    yield return Hud.PlayCrossPincerCutIn(plan.ShieldBroken);
+                var firstAtk = plan.Events.FirstOrDefault(e => e.Kind == DEventKind.Attack);
+                DPos shatterCell = firstAtk != null ? firstAtk.To : (action.TargetCell ?? new DPos(3, 2));
+                if (PropView != null)
+                    yield return PropView.PlayShieldShatterVfx(shatterCell, plan.ShieldBroken);
+            }
+
             foreach (var ev in plan.Events.Where(e => e.Kind == DEventKind.Attack))
             {
                 var actorView = FindUnitView(ev.ActorId);
                 var targetView = FindUnitView(ev.TargetId);
+                var actorUnit = before.FindUnit(ev.ActorId);
+                DRole actorRole = actorUnit != null ? actorUnit.Role : DRole.Vanguard;
+                DAttackMode atkMode = action.Kind == DActionKind.FreeAttack ? action.AttackMode : DAttackMode.Skill;
                 if (actorView != null && targetView != null)
                     yield return actorView.AnimateAction(targetView, true, false);
                 if (PropView != null)
-                    yield return PropView.PlayImpactBurst(ev.To, new Color(1f, .64f, .24f), "-" + ev.Amount, .45f, shakeCamera: false);
+                {
+                    yield return PropView.PlayRoleAttackVfx(actorRole, atkMode, ev.From, ev.To);
+                    yield return PropView.PlayImpactBurst(ev.To, new Color(1f, .64f, .24f), "-" + ev.Amount, .42f, shakeCamera: false);
+                }
             }
 
             // Beat 3: Domino Chain! Fast slide, Collisions, StarExplosions, BarrelExplosions, Prop pop-ins & Energy orbs!
@@ -1567,12 +1681,20 @@ namespace VC5PvE.DualTrack
 
             Busy = false;
 
-            // Keep convenience selection during guided tutorial steps
-            if (TutorialStep == 4 || TutorialStep == 5 || TutorialStep == 10 || TutorialStep == 11 || TutorialStep == 12)
+            // Keep convenience selection during same-unit continuations; Steps 4/13/14 let players hand-select/switch heroes (F23)!
+            if (TutorialStep == 5 || TutorialStep == 10 || TutorialStep == 11 || TutorialStep == 12)
+            {
                 SelectedUnitId = "vanguard";
+                InspectedUnitId = "vanguard";
+            }
+            else if (TutorialStep == 13 || TutorialStep == 14)
+            {
+                // Intentionally do NOT auto-switch to Mage/Archer so the player learns hero switching hands-on
+            }
             else if (TutorialStep == 15)
             {
                 SelectedUnitId = "archer";
+                InspectedUnitId = "archer";
                 PreviewOverlay?.SetFlankHintCells(new[] { new DPos(4, 2) });
             }
             else if (TutorialStep == 16)
@@ -1580,7 +1702,7 @@ namespace VC5PvE.DualTrack
                 SelectedUnitId = null;
                 PreviewOverlay?.ClearFlankHintCells();
             }
-            else if (TutorialStep == 17 || (TutorialStep == 0 && plan.TriggeredAct3Transition))
+            else if (TutorialStep == 0 && plan.TriggeredAct3Transition)
             {
                 PreviewOverlay?.ClearFlankHintCells();
                 SelectedUnitId = "vanguard";
@@ -1677,8 +1799,14 @@ namespace VC5PvE.DualTrack
                 if (enemyView != null && step.AttackCell.HasValue)
                 {
                     PlaySfx(0, .35f);
+                    var enemyUnit = step.Before.FindUnit(step.ActorId);
+                    DRole enemyRole = enemyUnit != null ? enemyUnit.Role : DRole.Patrol;
+                    DPos enemyFrom = step.MovePath.Count > 0 ? step.MovePath[step.MovePath.Count - 1] : (enemyUnit != null ? enemyUnit.Position : step.AttackCell.Value);
                     if (PropView != null)
-                        yield return PropView.PlayImpactBurst(step.AttackCell.Value, new Color(1f, .35f, .25f), null, .5f, shakeCamera: false);
+                    {
+                        yield return PropView.PlayRoleAttackVfx(enemyRole, DAttackMode.Skill, enemyFrom, step.AttackCell.Value);
+                        yield return PropView.PlayImpactBurst(step.AttackCell.Value, new Color(1f, .35f, .25f), null, .45f, shakeCamera: false);
+                    }
                 }
 
                 State = step.After.Clone();

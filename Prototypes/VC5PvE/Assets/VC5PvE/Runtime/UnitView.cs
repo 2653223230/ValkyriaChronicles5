@@ -425,6 +425,16 @@ namespace VC5PvE
                 spriteRenderer.color = statusTime > 0f
                     ? Color.Lerp(spriteTint, statusColor, Mathf.Clamp01(flash * .42f))
                     : spriteTint;
+                if (!spriteInMotion && !isFacility && spriteRenderer.sprite != null)
+                {
+                    float idlePhase = (string.IsNullOrEmpty(UnitId) ? 0 : (UnitId.GetHashCode() & 0xFF)) * .08f;
+                    float idleBreath = Mathf.Sin(Time.time * 2.5f + idlePhase);
+                    Vector3 baseScale = SpriteScale();
+                    spriteRenderer.transform.localScale = new Vector3(
+                        baseScale.x * (1f - idleBreath * .010f),
+                        baseScale.y * (1f + idleBreath * .022f),
+                        baseScale.z);
+                }
             }
             UpdateExecutorHighlight();
             UpdateStatusRings();

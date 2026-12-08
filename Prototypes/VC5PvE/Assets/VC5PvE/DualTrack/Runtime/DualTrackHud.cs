@@ -29,6 +29,7 @@ namespace VC5PvE.DualTrack
         public BattleHud Legacy { get; private set; }
         public CardHandView Hand { get; private set; }
         public DualTrackTutorialOverlay TutorialOverlay { get; private set; }
+        public DualTrackTitleOverlay TitleOverlay { get; private set; }
 
         private Text missionTitle, missionSubtitle;
         private RectTransform hintBanner;
@@ -68,12 +69,16 @@ namespace VC5PvE.DualTrack
 
         // Intermission / Settlement Screen & Stage 2 Unlock Popup
         private RectTransform modalScreen, unlockPopup;
+        private RectTransform cutInBanner;
+        private CanvasGroup cutInCg;
+        private Text cutInTitle, cutInSub;
+        private Image cutInLeftPortrait, cutInRightPortrait;
         private Text modalTitle, modalSubtitle;
         private readonly Button[] rewardButtons = new Button[3];
         private readonly Text[] rewardTitles = new Text[3];
         private readonly Text[] rewardTags = new Text[3];
         private readonly Text[] rewardBodies = new Text[3];
-        private Button confirmRewardBtn, retryBtn, restartBtn;
+        private Button confirmRewardBtn, retryBtn, restartBtn, replayStage2RewardBtn;
         private DCard? selectedReward;
 
         private string lastHandSignature;
@@ -147,9 +152,13 @@ namespace VC5PvE.DualTrack
             BuildTopHintAndBottomControls(root);
             BuildModalScreen(root);
             BuildStage2UnlockPopup(root);
+            BuildCrossPincerCutIn(root);
 
             TutorialOverlay = gameObject.AddComponent<DualTrackTutorialOverlay>();
             TutorialOverlay.Build(flow, this, font);
+
+            TitleOverlay = gameObject.AddComponent<DualTrackTitleOverlay>();
+            TitleOverlay.Build(flow, root, font);
         }
 
         void BuildMissionAndInfoSidebar(RectTransform root)
@@ -302,14 +311,14 @@ namespace VC5PvE.DualTrack
                 badgeLbls[i].raycastTarget = false;
             }
 
-            noteLbl = BattleHud.Label(inner, "Note", 10, 76, 298, 32, 13, new Color32(78, 66, 56, 255), font);
+            noteLbl = BattleHud.Label(inner, "Note", 10, 72, 298, 38, 13, new Color32(78, 66, 56, 255), font);
             noteLbl.verticalOverflow = VerticalWrapMode.Overflow;
             noteLbl.raycastTarget = false;
         }
 
         RectTransform BuildBasicLockOverlay(RectTransform parent)
         {
-            var ov = BattleHud.Panel(parent, "Basic Lock Overlay", 0, 0, 318, 114, new Color32(46, 52, 50, 214));
+            var ov = BattleHud.Panel(parent, "Basic Lock Overlay", 0, 0, 318, 114, new Color32(44, 50, 48, 246));
             ov.GetComponent<Image>().raycastTarget = true;
 
             // Pure-UI Metallic Padlock Icon (zero font-emoji dependency!)
@@ -487,7 +496,8 @@ namespace VC5PvE.DualTrack
                 {
                     var chosen = selectedReward.Value;
                     selectedReward = null;
-                    flow.ChooseStage1Reward(chosen);
+                    if (flow.ChoosingStage2ReplayReward) flow.ReplayStage2WithReward(chosen);
+                    else flow.ChooseStage1Reward(chosen);
                 }
             }, true);
             StyleMainButton(confirmRewardBtn, new Color32(118, 62, 48, 255));
@@ -495,10 +505,125 @@ namespace VC5PvE.DualTrack
             retryBtn = BattleHud.ButtonAt(modalScreen, "重试本关", 240, 668, 310, 74, font, flow.RetryCurrentStage, true);
             StyleMainButton(retryBtn, PineDark);
 
+            replayStage2RewardBtn = BattleHud.ButtonAt(modalScreen, "换张奖励重打第 2 关", 190, 668, 390, 74, font, () =>
+            {
+                selectedReward = null;
+                flow.OpenStage2RewardRepick();
+            }, true);
+            StyleMainButton(replayStage2RewardBtn, new Color32(118, 62, 48, 255));
+
             restartBtn = BattleHud.ButtonAt(modalScreen, "从第 1 关重新游玩", 630, 668, 340, 74, font, () => flow.StartNewCampaign(false));
-            StyleMainButton(restartBtn, new Color32(118, 62, 48, 255));
+            StyleMainButton(restartBtn, PineDark);
 
             modalScreen.gameObject.SetActive(false);
+        }
+
+        void BuildCrossPincerCutIn(RectTransform root)
+        {
+            cutInBanner = BattleHud.Panel(root, "CrossPincer Cut-In", 0, 396, 1920, 168, new Color32(20, 40, 36, 238));
+            cutInCg = cutInBanner.gameObject.AddComponent<CanvasGroup>();
+            cutInCg.blocksRaycasts = false;
+            cutInCg.interactable = false;
+
+            // Upper & lower metallic gold trim lines
+            BattleHud.Panel(cutInBanner, "Top Gold Line", 0, 0, 1920, 5, GoldBright);
+            BattleHud.Panel(cutInBanner, "Top Accent", 0, 7, 1920, 2, new Color32(255, 234, 168, 180));
+            BattleHud.Panel(cutInBanner, "Bottom Gold Line", 0, 163, 1920, 5, GoldBright);
+            BattleHud.Panel(cutInBanner, "Bottom Accent", 0, 159, 1920, 2, new Color32(255, 234, 168, 180));
+
+            // Center warm highlight band
+            BattleHud.Panel(cutInBanner, "Center Glow", 420, 14, 1080, 140, new Color32(44, 82, 72, 165));
+
+            // Left & Right watercolor hero portrait badges
+            var leftFrame = BattleHud.Panel(cutInBanner, "Left Portrait Frame", 270, 16, 136, 136, new Color32(34, 62, 54, 255), GoldBright);
+            var leftGo = new GameObject("Left Portrait", typeof(RectTransform), typeof(Image));
+            leftGo.transform.SetParent(leftFrame, false);
+            var lr = leftGo.GetComponent<RectTransform>();
+            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
+            lr.offsetMin = new Vector2(4, 4); lr.offsetMax = new Vector2(-4, -4);
+            cutInLeftPortrait = leftGo.GetComponent<Image>();
+            cutInLeftPortrait.preserveAspect = true;
+
+            var rightFrame = BattleHud.Panel(cutInBanner, "Right Portrait Frame", 1514, 16, 136, 136, new Color32(34, 62, 54, 255), GoldBright);
+            var rightGo = new GameObject("Right Portrait", typeof(RectTransform), typeof(Image));
+            rightGo.transform.SetParent(rightFrame, false);
+            var rr = rightGo.GetComponent<RectTransform>();
+            rr.anchorMin = Vector2.zero; rr.anchorMax = Vector2.one;
+            rr.offsetMin = new Vector2(4, 4); rr.offsetMax = new Vector2(-4, -4);
+            cutInRightPortrait = rightGo.GetComponent<Image>();
+            cutInRightPortrait.preserveAspect = true;
+
+            cutInTitle = BattleHud.Label(cutInBanner, "CutIn Title", 440, 22, 1040, 68, 48, new Color32(255, 236, 156, 255), font);
+            cutInTitle.alignment = TextAnchor.MiddleCenter;
+            cutInTitle.fontStyle = FontStyle.Bold;
+            cutInTitle.text = "★ 十字夹击 · 破盾一击！";
+
+            cutInSub = BattleHud.Label(cutInBanner, "CutIn Sub", 440, 96, 1040, 44, 26, new Color32(236, 248, 240, 255), font);
+            cutInSub.alignment = TextAnchor.MiddleCenter;
+            cutInSub.text = "左右包夹触发全队合击！";
+
+            foreach (var g in cutInBanner.GetComponentsInChildren<Graphic>(true))
+                g.raycastTarget = false;
+            cutInBanner.gameObject.SetActive(false);
+        }
+
+        public IEnumerator PlayCrossPincerCutIn(int shieldBroken)
+        {
+            if (cutInBanner == null || cutInCg == null) yield break;
+            if (flow != null && flow.UnitSprites != null)
+            {
+                int vIdx = (int)UnitRole.Warrior;
+                int aIdx = (int)UnitRole.Support;
+                if (vIdx < flow.UnitSprites.Length && flow.UnitSprites[vIdx] != null)
+                    cutInLeftPortrait.sprite = flow.UnitSprites[vIdx];
+                if (aIdx < flow.UnitSprites.Length && flow.UnitSprites[aIdx] != null)
+                    cutInRightPortrait.sprite = flow.UnitSprites[aIdx];
+            }
+
+            cutInTitle.text = shieldBroken > 0 ? "★ 十字夹击 · 破盾一击！" : "★ 十字夹击 · 合击连携！";
+            cutInSub.text = shieldBroken > 0
+                ? ("★ 彻底击碎 " + shieldBroken + " 点护甲！全队火力倾泻！")
+                : "左右包夹触发额外重击并返还能量！";
+
+            cutInBanner.gameObject.SetActive(true);
+            cutInBanner.SetAsLastSibling();
+
+            Vector2 restPos = new Vector2(0f, -396f);
+            Vector2 startPos = new Vector2(-420f, -396f);
+            Vector2 exitPos = new Vector2(220f, -396f);
+
+            // 0.12s rapid sweep-in
+            const float inDur = .12f;
+            for (float t = 0f; t < inDur; t += Time.unscaledDeltaTime)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / inDur);
+                cutInBanner.anchoredPosition = Vector2.Lerp(startPos, restPos, k);
+                cutInBanner.localScale = Vector3.one * Mathf.Lerp(.94f, 1.0f, k);
+                cutInCg.alpha = k;
+                yield return null;
+            }
+            cutInBanner.anchoredPosition = restPos;
+            cutInCg.alpha = 1f;
+
+            // 0.24s punchy hold with subtle swell
+            const float holdDur = .24f;
+            for (float t = 0f; t < holdDur; t += Time.unscaledDeltaTime)
+            {
+                float k = t / holdDur;
+                cutInBanner.localScale = Vector3.one * Mathf.Lerp(1.0f, 1.035f, k);
+                yield return null;
+            }
+
+            // 0.12s fade-out sweep
+            const float outDur = .12f;
+            for (float t = 0f; t < outDur; t += Time.unscaledDeltaTime)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / outDur);
+                cutInBanner.anchoredPosition = Vector2.Lerp(restPos, exitPos, k);
+                cutInCg.alpha = 1f - k;
+                yield return null;
+            }
+            cutInBanner.gameObject.SetActive(false);
         }
 
         public string PartyUnitAtScreen(Vector2 screenPos) => Legacy == null ? null : Legacy.PartyUnitAtScreen(screenPos);
@@ -511,6 +636,29 @@ namespace VC5PvE.DualTrack
             else if (key == "infocard") target = infoCard;
             else if (key == "passive") target = passiveBox;
             else if (key == "party") target = Legacy?.PartyPanel?.transform.Find("Party panel") as RectTransform;
+            else if (key.StartsWith("party:"))
+            {
+                string unitId = key.Substring(6);
+                var partyRoot = Legacy?.PartyPanel?.transform.Find("Party panel");
+                if (partyRoot != null)
+                {
+                    target = partyRoot.Find("Party row " + unitId) as RectTransform;
+                    if (target == null && flow.State != null)
+                    {
+                        int rowIdx = 0;
+                        foreach (var u in flow.State.Units)
+                        {
+                            if (!u.Player) continue;
+                            if (u.Id == unitId)
+                            {
+                                target = partyRoot.Find("Party row " + rowIdx) as RectTransform;
+                                break;
+                            }
+                            rowIdx++;
+                        }
+                    }
+                }
+            }
             else if (key == "endturn") target = endTurnBtn.transform as RectTransform;
             else if (key == "skip") target = skipTutorialBtn.transform as RectTransform;
             else if (key == "hand") target = handContainer;
@@ -879,12 +1027,12 @@ namespace VC5PvE.DualTrack
                               unit.Role == DRole.Mage && !skillLocked && activeMode == DAttackMode.Skill;
             bool inPureAim = canPureAim && flow.PureAimMode;
             skillTitleText.text = stage1ArcherFallback ? "招牌 · 鹰眼速射" : sTitle;
-            skillRangeText.text = (!stage1ArcherFallback && skillLocked) ? "已移动锁定" : sRange;
+            skillRangeText.text = (!stage1ArcherFallback && skillLocked) ? "已移动·改速射" : sRange;
             skillNoteText.text = inPureAim
                 ? "纯瞄准态：已隐藏脚印，点任意橙圈空地施法（再点恢复走位）"
                 : stage1ArcherFallback
-                    ? "本回合已移动，自动切换为 3 格 3 伤速射（下回合恢复架狙）"
-                    : ((!stage1ArcherFallback && skillLocked) ? "本回合已移动，无法站定架狙（下回合恢复）" : sNote);
+                    ? "本回合已移动，自动切换为3格3伤速射（下回合恢复5伤架狙）"
+                    : ((!stage1ArcherFallback && skillLocked) ? "本回合已移动，请用上方3伤【速射】（下回合恢复5伤架狙）" : sNote);
             skillCardBtn.interactable = (canSwitch || canPureAim) && !skillLocked;
             StyleActionCard(skillCardBg, skillCardBorder, skillRangeBg, skillRadioText,
                 skillActive, locked: !stage1ArcherFallback && skillLocked, acted: unit.AttackUsed);
@@ -1011,20 +1159,25 @@ namespace VC5PvE.DualTrack
             modalScreen.gameObject.SetActive(true);
             modalScreen.SetAsLastSibling();
 
-            bool stage1Reward = s.Phase == DPhase.Won && s.Stage == 1;
-            foreach (var b in rewardButtons) b.gameObject.SetActive(stage1Reward);
-            confirmRewardBtn.gameObject.SetActive(stage1Reward);
-            retryBtn.gameObject.SetActive(!stage1Reward && s.Phase == DPhase.Lost);
-            restartBtn.gameObject.SetActive(!stage1Reward);
+            bool rewardPick = (s.Phase == DPhase.Won && s.Stage == 1) || flow.ChoosingStage2ReplayReward;
+            foreach (var b in rewardButtons) b.gameObject.SetActive(rewardPick);
+            confirmRewardBtn.gameObject.SetActive(rewardPick);
+            retryBtn.gameObject.SetActive(!rewardPick && s.Phase == DPhase.Lost);
+            replayStage2RewardBtn.gameObject.SetActive(!rewardPick && s.Phase == DPhase.Won && s.Stage >= 2);
+            restartBtn.gameObject.SetActive(!rewardPick);
 
-            if (stage1Reward)
+            if (rewardPick)
             {
                 var choices = flow.CurrentRewardChoices;
                 if (!selectedReward.HasValue && choices.Count > 0)
                     selectedReward = choices[0];
 
-                modalTitle.text = "第 1 关大捷！选择 1 张超模战术牌加入牌组";
-                modalSubtitle.text = "你已掌握「免费战棋攒电 + 卡牌改写地形」的核心配合！\n挑选一张空间玩具带进【第 2 关 · 乱石山谷】（新牌将在下关首回合保底上手）：";
+                modalTitle.text = flow.ChoosingStage2ReplayReward
+                    ? "换一张空间玩具，再战【第 2 关 · 乱石山谷】！"
+                    : "第 1 关大捷！选择 1 张超模战术牌加入牌组";
+                modalSubtitle.text = flow.ChoosingStage2ReplayReward
+                    ? "直接挑选另一张超模空间牌开打第 2 关（无需重走教学，新牌首回合保底上手）："
+                    : "你已掌握「免费战棋攒电 + 卡牌改写地形」的核心配合！\n挑选一张空间玩具带进【第 2 关 · 乱石山谷】（新牌将在下关首回合保底上手）：";
 
                 for (int i = 0; i < 3; i++)
                 {
@@ -1045,8 +1198,9 @@ namespace VC5PvE.DualTrack
                 modalTitle.text = "第 2 关 · 乱石山谷 通关大捷！";
                 modalSubtitle.text = "漂亮！你成功利用爆裂桶、地形碰撞与星痕连锁击溃了全部敌军与重甲护卫！\n\n" +
                     "当前迷你版【第 1～2 关先行体验】已全部达成！（共耗时 " + s.Round + " 回合）\n" +
-                    "你可以点击下方重新开启一局体验不同的奖励卡牌套路。";
-                restartBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(420, -668);
+                    "想趁热试试另外两张空间玩具？点左下直接换奖励重打第 2 关！";
+                replayStage2RewardBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(190, -668);
+                restartBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(620, -668);
             }
             else
             {

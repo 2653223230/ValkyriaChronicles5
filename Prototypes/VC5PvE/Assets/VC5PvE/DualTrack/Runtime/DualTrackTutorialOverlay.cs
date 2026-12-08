@@ -141,15 +141,15 @@ namespace VC5PvE.DualTrack
             secondaryBtn.GetComponentInChildren<Text>().fontSize = 19;
 
             dragStartTag = BuildCueTag("按住此牌", new Color32(36, 62, 56, 255), font);
-            dragEndTag = BuildCueTag("拖到 B2 松手!", new Color32(168, 76, 42, 255), font);
+            dragEndTag = BuildCueTag("拖到敌人身后松手!", new Color32(168, 76, 42, 255), font);
 
             root.gameObject.SetActive(false);
         }
 
         RectTransform BuildCueTag(string text, Color bg, Font font)
         {
-            var tag = BattleHud.Panel(root, "Cue " + text, 0, 0, 164, 34, bg, new Color32(240, 198, 96, 255));
-            var lbl = BattleHud.Label(tag, "Text", 6, 4, 152, 26, 17, Color.white, font);
+            var tag = BattleHud.Panel(root, "Cue " + text, 0, 0, 188, 34, bg, new Color32(240, 198, 96, 255));
+            var lbl = BattleHud.Label(tag, "Text", 6, 4, 176, 26, 17, Color.white, font);
             lbl.alignment = TextAnchor.MiddleCenter;
             lbl.text = text;
             foreach (var g in tag.GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
@@ -171,7 +171,7 @@ namespace VC5PvE.DualTrack
         void LateUpdate()
         {
             if (root == null || flow == null || flow.State == null) return;
-            bool active = flow.TutorialStep > 0 && flow.State.Stage == 1 &&
+            bool active = !flow.IsTitleScreenOpen && flow.TutorialStep > 0 && flow.State.Stage == 1 &&
                           flow.State.Phase != DPhase.Won && flow.State.Phase != DPhase.Lost;
             root.gameObject.SetActive(active);
             if (!active)
@@ -198,14 +198,14 @@ namespace VC5PvE.DualTrack
 
             // Always keep Skip button readable; progressively uncover UI as introduced
             AddReadableUi("skip");
-            if (flow.TutorialStep >= 2 && flow.TutorialStep != 18 && flow.TutorialStep != 19) AddReadableUi("party");
-            if (flow.TutorialStep >= 3 && flow.TutorialStep != 17 && flow.TutorialStep != 19) AddReadableUi("infocard");
-            if (flow.TutorialStep >= 7 && flow.TutorialStep <= 16) AddReadableUi("hand");
-            if (flow.TutorialStep >= 8 && flow.TutorialStep <= 16) AddReadableUi("energy");
+            if (flow.TutorialStep >= 2) AddReadableUi("party");
+            if (flow.TutorialStep >= 3) AddReadableUi("infocard");
+            if (flow.TutorialStep >= 7) AddReadableUi("hand");
+            if (flow.TutorialStep >= 8) AddReadableUi("energy");
 
             // Keep board bright during gameplay/combat beats so shields, footprints & previews shine!
             if (flow.IsDraggingCard || flow.TutorialStep == 1 || flow.TutorialStep == 4 ||
-                flow.TutorialStep == 5 || flow.TutorialStep == 6 || (flow.TutorialStep >= 9 && flow.TutorialStep <= 16))
+                flow.TutorialStep == 5 || flow.TutorialStep == 6 || flow.TutorialStep >= 9)
                 UncoverWholeBoard(addTargetFrame: flow.TutorialStep == 1);
 
             UpdatePromptCard(modal);
@@ -230,7 +230,16 @@ namespace VC5PvE.DualTrack
                     AddUiTarget("infocard");
                     break;
                 case 4:
-                    AddCellTarget(new DPos(1, 3)); // B4
+                    if (flow.SelectedUnitId != "vanguard")
+                    {
+                        AddUnitTarget("vanguard");
+                        AddCellTarget(new DPos(1, 4)); // B5
+                        AddUiTarget("party:vanguard");
+                    }
+                    else
+                    {
+                        AddCellTarget(new DPos(1, 3)); // B4
+                    }
                     break;
                 case 5:
                     AddUnitTarget("scout_intro");
@@ -247,7 +256,7 @@ namespace VC5PvE.DualTrack
                     AddUiTarget("energy");
                     break;
                 case 9:
-                    ShowCardDragGuide("cardkind:RaisePillar", new DPos(1, 1), "按住石柱牌", "拖到 B2 松手!");
+                    ShowCardDragGuide("cardkind:RaisePillar", new DPos(1, 1), "按住石柱牌", "拖到敌人身后松手!");
                     break;
                 case 10:
                     AddCellTarget(new DPos(1, 3)); // B4
@@ -264,6 +273,7 @@ namespace VC5PvE.DualTrack
                     {
                         AddUnitTarget("mage");
                         AddCellTarget(new DPos(3, 4)); // D5
+                        AddUiTarget("party:mage");
                     }
                     else
                     {
@@ -276,6 +286,7 @@ namespace VC5PvE.DualTrack
                     {
                         AddUnitTarget("archer");
                         AddCellTarget(new DPos(4, 4)); // E5
+                        AddUiTarget("party:archer");
                     }
                     else
                     {
@@ -288,15 +299,6 @@ namespace VC5PvE.DualTrack
                     break;
                 case 16:
                     ShowCardDragGuide("cardkind:CrossPincer", new DPos(3, 2), "按住破盾牌", "拖到队长松手!");
-                    break;
-                case 17:
-                    AddUiTarget("party");
-                    break;
-                case 18:
-                    AddUiTarget("infocard");
-                    break;
-                case 19:
-                    AddUiTarget("passive");
                     break;
             }
         }
@@ -394,6 +396,15 @@ namespace VC5PvE.DualTrack
             }
 
             DualTrackCopy.TutorialBeat(flow.TutorialStep, out DRole speaker, out string tag, out string body, out bool isIntro);
+            bool awaitingHeroSelect =
+                (flow.TutorialStep == 4 && flow.SelectedUnitId != "vanguard") ||
+                (flow.TutorialStep == 13 && flow.SelectedUnitId != "mage") ||
+                (flow.TutorialStep == 14 && flow.SelectedUnitId != "archer");
+            if (awaitingHeroSelect)
+            {
+                string selectHint = DualTrackCopy.TutorialSelectUnitHint(flow.TutorialStep);
+                if (!string.IsNullOrEmpty(selectHint)) body = selectHint;
+            }
             portraitBox.gameObject.SetActive(true);
             ApplySpeakerPortrait(speaker);
 
@@ -409,7 +420,7 @@ namespace VC5PvE.DualTrack
             float h = isIntro ? 168f : 132f;
             progressText.rectTransform.anchoredPosition = new Vector2(w - 90f, -12f);
             progressText.rectTransform.sizeDelta = new Vector2(74f, 28f);
-            progressText.text = flow.TutorialStep + "/19";
+            progressText.text = flow.TutorialStep + "/16";
             bodyText.rectTransform.anchoredPosition = new Vector2(108, -42);
             bodyText.rectTransform.sizeDelta = new Vector2(w - 124f, 68f);
             bodyText.text = body;
@@ -417,11 +428,10 @@ namespace VC5PvE.DualTrack
             actionHintText.rectTransform.sizeDelta = new Vector2(w - 124f, 24f);
             if (isIntro)
             {
-                primaryBtn.GetComponentInChildren<Text>().text = flow.TutorialStep == 19 ? "明白，开始自由练手!" : "继续 >";
+                primaryBtn.GetComponentInChildren<Text>().text = "继续 >";
                 var pr = (RectTransform)primaryBtn.transform;
-                float bw = flow.TutorialStep == 19 ? 228f : 158f;
-                pr.anchoredPosition = new Vector2(w - bw - 16f, -(h - 52f));
-                pr.sizeDelta = new Vector2(bw, 38f);
+                pr.anchoredPosition = new Vector2(w - 174f, -(h - 52f));
+                pr.sizeDelta = new Vector2(158f, 38f);
             }
 
             promptCard.sizeDelta = new Vector2(w, h);
@@ -505,8 +515,8 @@ namespace VC5PvE.DualTrack
                 hasPrimary = true;
             }
 
-            // Left-sidebar UI intro/wrap-up steps (2, 3, 17, 18, 19): dock right beside the highlighted panel!
-            if (hasPrimary && (step == 2 || step == 3 || step == 17 || step == 18 || step == 19))
+            // Left-sidebar UI intro steps (2, 3): dock right beside the highlighted panel!
+            if (hasPrimary && (step == 2 || step == 3))
             {
                 float x = Mathf.Clamp(primary.xMax + 26f, 396f, maxX - w);
                 float y = Mathf.Clamp(primary.center.y - h * .5f, minY, 1036f - h);

@@ -17,8 +17,11 @@ namespace VC5PvE.DualTrack
         private Font font;
         private PreviewGeometry geometry;
         private readonly List<GameObject> tags = new List<GameObject>();
+        private readonly List<GameObject> reticleTags = new List<GameObject>();
         private readonly List<Rect> placedRects = new List<Rect>();
         private readonly List<DPos> flankHintCells = new List<DPos>();
+        private readonly List<DPos> attackableCells = new List<DPos>();
+        private readonly List<DPos> enemyThreatCells = new List<DPos>();
 
         public void Initialize(RectTransform canvasRoot, BoardView boardView, Camera cam, Font uiFont)
         {
@@ -49,7 +52,7 @@ namespace VC5PvE.DualTrack
             if (geometry != null)
             {
                 geometry.Lines.Clear();
-                DrawPersistedFlankHints();
+                DrawPersistedOverlays();
                 geometry.SetVerticesDirty();
             }
         }
@@ -68,17 +71,81 @@ namespace VC5PvE.DualTrack
             Hide();
         }
 
-        void DrawPersistedFlankHints()
+        public void SetAttackableTargets(IEnumerable<DPos> cells)
         {
-            if (flankHintCells.Count == 0 || board == null || viewCamera == null) return;
-            Color gold = new Color(1f, .82f, .24f, .96f);
-            int tagBudget = 2;
-            foreach (var cell in flankHintCells)
+            attackableCells.Clear();
+            if (cells != null) attackableCells.AddRange(cells.Distinct());
+            RebuildReticleTags();
+        }
+
+        public void ClearAttackableTargets()
+        {
+            if (attackableCells.Count == 0 && reticleTags.Count == 0) return;
+            attackableCells.Clear();
+            RebuildReticleTags();
+        }
+
+        public void SetEnemyThreatCells(IEnumerable<DPos> cells)
+        {
+            enemyThreatCells.Clear();
+            if (cells != null) enemyThreatCells.AddRange(cells.Distinct());
+            Hide();
+        }
+
+        public void ClearEnemyThreatCells()
+        {
+            if (enemyThreatCells.Count == 0) return;
+            enemyThreatCells.Clear();
+            Hide();
+        }
+
+        void RebuildReticleTags()
+        {
+            foreach (var go in reticleTags)
+                if (go != null) { go.SetActive(false); Destroy(go); }
+            reticleTags.Clear();
+            if (attackableCells.Count == 0 || board == null || viewCamera == null || root == null) return;
+
+            foreach (var cell in attackableCells)
             {
-                DrawCellOutline(cell, gold, .46f, 4.2f);
-                DrawCellOutline(cell, new Color(1f, .95f, .65f, .75f), .36f, 2.2f);
-                if (tagBudget-- > 0)
-                    SpawnTag(World(cell, .65f), "站此格可破盾!");
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    root, viewCamera.WorldToScreenPoint(World(cell, 2.02f)), null, out var p);
+                const float w = 78f, h = 28f;
+                float x = Mathf.Clamp(p.x - root.rect.xMin - w * .5f, 386f, 1920f - w - 20f);
+                float y = Mathf.Clamp(root.rect.yMax - p.y - h - 4f, 78f, 760f);
+
+                var pill = BattleHud.Panel(root, "Attackable Reticle", x, y, w, h,
+                    new Color32(198, 62, 24, 236), new Color32(255, 218, 120, 255));
+                pill.GetComponent<Image>().raycastTarget = false;
+                var lbl = BattleHud.Label(pill, "Text", 2, 2, w - 4, h - 4, 15, Color.white, font);
+                lbl.alignment = TextAnchor.MiddleCenter;
+                lbl.text = "◆ 可攻";
+                lbl.raycastTarget = false;
+                foreach (var g in pill.GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
+                reticleTags.Add(pill.gameObject);
+            }
+        }
+
+        void DrawPersistedOverlays()
+        {
+            if (board == null || viewCamera == null) return;
+            if (enemyThreatCells.Count > 0)
+            {
+                Color threat = new Color(.95f, .26f, .22f, .78f);
+                foreach (var cell in enemyThreatCells)
+                    DrawCellOutline(cell, threat, .44f, 3.2f);
+            }
+            if (flankHintCells.Count > 0)
+            {
+                Color gold = new Color(1f, .82f, .24f, .96f);
+                int tagBudget = 2;
+                foreach (var cell in flankHintCells)
+                {
+                    DrawCellOutline(cell, gold, .46f, 4.2f);
+                    DrawCellOutline(cell, new Color(1f, .95f, .65f, .75f), .36f, 2.2f);
+                    if (tagBudget-- > 0)
+                        SpawnTag(World(cell, .65f), "站此格可破盾!");
+                }
             }
         }
 
@@ -135,6 +202,7 @@ namespace VC5PvE.DualTrack
                 }
                 else if (ev.Kind == DEventKind.PropSpawned)
                 {
+                    DrawCellOutline(ev.To, new Color(.34f, .96f, .62f, .95f), .45f, 4f);
                     AddBadge(ev.To, "+ " + ev.Label);
                 }
             }

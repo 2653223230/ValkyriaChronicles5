@@ -17,9 +17,9 @@ namespace VC5PvE.DualTrack
         {
             var specs = new (DCard Kind, int Count)[]
             {
-                (DCard.RaisePillar, 2),
+                (DCard.RaisePillar, 1),
                 (DCard.SwapPlaces, 2),
-                (DCard.GravityPull, 1),
+                (DCard.GravityPull, 2),
                 (DCard.Shockwave, 1),
                 (DCard.TacticalEncore, 2),
                 (DCard.FieldWit, 1),
@@ -183,9 +183,9 @@ namespace VC5PvE.DualTrack
             AddBarrel(s, new DPos(2, 2)); // C3
             AddBarrel(s, new DPos(4, 3)); // E4
 
-            // All six enemies are deployed face-up at battle start.
-            var guard = AddUnit(s, "heavy_guard", DRole.HeavyGuard, "重甲护卫", false, 10, new DPos(3, 1)); // D2
-            guard.Shield = 4;
+            // All six enemies are deployed face-up at battle start (Heavy Guard 6HP+8Shield -> single barrel can't crack!).
+            var guard = AddUnit(s, "heavy_guard", DRole.HeavyGuard, "重甲护卫", false, 6, new DPos(3, 1)); // D2
+            guard.Shield = 8;
             AddUnit(s, "patrol_1", DRole.Patrol, "盾牌巡兵", false, 8, new DPos(3, 2));    // D3
             AddUnit(s, "patrol_2", DRole.Patrol, "盾牌巡兵", false, 8, new DPos(4, 2));    // E3
             AddUnit(s, "scout_1", DRole.Scout, "轻装斥候", false, 5, new DPos(1, 3));      // B4
@@ -194,7 +194,9 @@ namespace VC5PvE.DualTrack
 
             var cards = (campaignDeck ?? CreateInitialDeck()).Select(c => c.Clone()).ToList();
 
-            // Guarantee the newly chosen Stage 1 reward card + 1 key setup card in the 4-card opening hand!
+            // F19 Director Shuffle:
+            // - Opening 4-card hand guarantees [Stage 1 Reward Card] + [FieldWit]
+            // - [CrossPincer] sits within top 2 cards of Deck so FieldWit (or Turn 2 draw) delivers it cleanly!
             if (!string.IsNullOrEmpty(openingRewardCardId))
             {
                 var reward = cards.FirstOrDefault(c => c.Id == openingRewardCardId);
@@ -204,12 +206,27 @@ namespace VC5PvE.DualTrack
                     s.Hand.Add(reward);
                 }
             }
-            DualTrackRules.Shuffle(cards, seed);
-            s.Deck.AddRange(cards);
-            while (s.Hand.Count < 4 && s.Deck.Count > 0)
+            var fieldWit = cards.FirstOrDefault(c => c.Kind == DCard.FieldWit);
+            if (fieldWit != null && s.Hand.Count < 4)
             {
-                s.Hand.Add(s.Deck[0]);
-                s.Deck.RemoveAt(0);
+                cards.Remove(fieldWit);
+                s.Hand.Add(fieldWit);
+            }
+            var crossPincer = cards.FirstOrDefault(c => c.Kind == DCard.CrossPincer);
+            if (crossPincer != null)
+                cards.Remove(crossPincer);
+
+            DualTrackRules.Shuffle(cards, seed);
+            while (s.Hand.Count < 4 && cards.Count > 0)
+            {
+                s.Hand.Add(cards[0]);
+                cards.RemoveAt(0);
+            }
+            s.Deck.AddRange(cards);
+            if (crossPincer != null)
+            {
+                int insertIdx = System.Math.Min(s.Deck.Count, (seed & 1) == 0 ? 0 : 1);
+                s.Deck.Insert(insertIdx, crossPincer);
             }
 
             return s;

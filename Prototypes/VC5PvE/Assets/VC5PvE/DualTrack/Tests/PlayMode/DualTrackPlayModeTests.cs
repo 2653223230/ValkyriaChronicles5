@@ -35,13 +35,28 @@ namespace VC5PvE.DualTrack.PlayTests
             Assert.That(ctrl.IsHudEnergyVisible, Is.False);
             Assert.That(DualTrackRules.IsBasicAttackUnlocked(ctrl.State), Is.False);
 
-            // Step 1 -> 2 -> 3 -> 4
+            // F22: All 16 tutorial beats must be free of grid coordinates (B2/B4/C3/D3/E3)
+            string[] forbiddenCoords = { "B2", "B4", "C3", "D3", "E3" };
+            for (int s = 1; s <= 16; s++)
+            {
+                DualTrackCopy.TutorialBeat(s, out _, out _, out string body, out _);
+                foreach (var coord in forbiddenCoords)
+                    Assert.That(body.Contains(coord), Is.False, "Tutorial step " + s + " still contains coordinate " + coord);
+            }
+
+            // Step 1 -> 2 -> 3 -> 4 (F23: Step 4 clears selection so player hands-on selects Vanguard!)
             ctrl.AdvanceTutorialIntroStep();
             Assert.That(ctrl.TutorialStep, Is.EqualTo(2));
             ctrl.AdvanceTutorialIntroStep();
             Assert.That(ctrl.TutorialStep, Is.EqualTo(3));
             ctrl.AdvanceTutorialIntroStep();
             Assert.That(ctrl.TutorialStep, Is.EqualTo(4));
+            Assert.That(ctrl.SelectedUnitId, Is.Null);
+            Assert.That(ctrl.Hud.TryGetFocusRect("party:vanguard", out _), Is.True);
+            Assert.That(ctrl.Hud.TryGetFocusRect("party:mage", out _), Is.True);
+            Assert.That(ctrl.Hud.TryGetFocusRect("party:archer", out _), Is.True);
+            ctrl.SelectPartyUnit("vanguard");
+            Assert.That(ctrl.SelectedUnitId, Is.EqualTo("vanguard"));
 
             // Act 1 hands-on: Vanguard moves B4 & bashes 2HP scout_intro -> Act 2!
             DualTrackRules.Apply(ctrl.State, new DAction { Kind = DActionKind.FreeMove, ActorId = "vanguard", TargetCell = new DPos(1, 3) });
@@ -83,15 +98,6 @@ namespace VC5PvE.DualTrack.PlayTests
             Assert.That(ctrl.State.Act, Is.EqualTo(3));
             Assert.That(ctrl.State.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(2));
 
-            // F15: 3-step post-tutorial UI & Core Passive wrap-up (Steps 17 -> 18 -> 19 -> 0)
-            typeof(DualTrackController).GetProperty("TutorialStep").SetValue(ctrl, 17);
-            ctrl.AdvanceTutorialIntroStep();
-            Assert.That(ctrl.TutorialStep, Is.EqualTo(18));
-            ctrl.AdvanceTutorialIntroStep();
-            Assert.That(ctrl.TutorialStep, Is.EqualTo(19));
-            ctrl.AdvanceTutorialIntroStep();
-            Assert.That(ctrl.TutorialStep, Is.EqualTo(0));
-
             // Clear Act 3 free-practice pursuers -> Stage 1 Won!
             DualTrackRules.Apply(ctrl.State, new DAction { Kind = DActionKind.FreeAttack, ActorId = "archer", TargetId = "scout_free" });
             DualTrackRules.Apply(ctrl.State, new DAction { Kind = DActionKind.FreeMove, ActorId = "vanguard", TargetCell = new DPos(3, 1) });
@@ -99,7 +105,7 @@ namespace VC5PvE.DualTrack.PlayTests
             ctrl.State.FindUnit("patrol_free").Hp = 0;
             ctrl.State.Phase = DPhase.Won;
 
-            // Claim Stage 1 Reward -> Enter Stage 2 with Basic Attack Unlocked, Popup shown, and HeavyGuard openly deployed!
+            // Claim Stage 1 Reward -> Enter Stage 2 with Basic Attack Unlocked, Popup shown, HeavyGuard 6HP+8Shield & Director Shuffle!
             ctrl.ChooseStage1Reward(DCard.DropBarrel);
             yield return null;
 
@@ -109,8 +115,21 @@ namespace VC5PvE.DualTrack.PlayTests
             ctrl.DismissStage2BasicUnlockPopup();
             Assert.That(ctrl.ShowStage2BasicUnlockPopup, Is.False);
             Assert.That(ctrl.State.Hand.Any(c => c.Kind == DCard.DropBarrel), Is.True);
-            Assert.That(ctrl.State.FindUnit("heavy_guard")?.Shield, Is.EqualTo(4));
+            Assert.That(ctrl.State.Hand.Any(c => c.Kind == DCard.FieldWit), Is.True);
+            Assert.That(ctrl.State.Deck.Take(2).Any(c => c.Kind == DCard.CrossPincer), Is.True);
+            Assert.That(ctrl.State.FindUnit("heavy_guard")?.Hp, Is.EqualTo(6));
+            Assert.That(ctrl.State.FindUnit("heavy_guard")?.Shield, Is.EqualTo(8));
             Assert.That(ctrl.State.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(6));
+
+            // F21: Stage 2 Victory -> Replay Stage 2 directly with another reward card!
+            ctrl.State.Phase = DPhase.Won;
+            ctrl.OpenStage2RewardRepick();
+            Assert.That(ctrl.ChoosingStage2ReplayReward, Is.True);
+            ctrl.ReplayStage2WithReward(DCard.WindPad);
+            yield return null;
+            Assert.That(ctrl.ChoosingStage2ReplayReward, Is.False);
+            Assert.That(ctrl.State.Stage, Is.EqualTo(2));
+            Assert.That(ctrl.State.Hand.Any(c => c.Kind == DCard.WindPad), Is.True);
         }
 
         [UnityTest]
@@ -217,6 +236,33 @@ namespace VC5PvE.DualTrack.PlayTests
             ctrl.SetSelectedAttackMode(DAttackMode.Skill);
             Assert.That(ctrl.PureAimMode, Is.False);
             Assert.That(moveSet.Count, Is.GreaterThan(0));
+        }
+
+        [UnityTest]
+        public IEnumerator TitleCover_ShowsOnStart_AndTransitionsCleanlyIntoBattle()
+        {
+            root = new GameObject("DualTrack F25 Title Test Host");
+            ctrl = root.AddComponent<DualTrackController>();
+            ctrl.AutoStartOnAwake = false;
+            ctrl.BuildPresentation();
+            ctrl.StartNewCampaign(skipTutorial: false, showTitle: true);
+            yield return null;
+
+            Assert.That(ctrl.IsTitleScreenOpen, Is.True);
+            Assert.That(ctrl.Hud.TitleOverlay.IsVisible, Is.True);
+
+            ctrl.DismissTitleAndBegin(skipTutorial: false);
+            yield return null;
+            Assert.That(ctrl.IsTitleScreenOpen, Is.False);
+            Assert.That(ctrl.Hud.TitleOverlay.IsVisible, Is.False);
+            Assert.That(ctrl.TutorialStep, Is.EqualTo(1));
+
+            ctrl.StartNewCampaign(skipTutorial: false, showTitle: true);
+            ctrl.DismissTitleAndBegin(skipTutorial: true);
+            yield return null;
+            Assert.That(ctrl.IsTitleScreenOpen, Is.False);
+            Assert.That(ctrl.TutorialStep, Is.EqualTo(0));
+            Assert.That(ctrl.State.Act, Is.EqualTo(2));
         }
     }
 }

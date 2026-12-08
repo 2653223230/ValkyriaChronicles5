@@ -32,6 +32,8 @@ namespace VC5PvE
         private Vector2 originalPosition;
         private Vector3 originalScale;
         private int sibling;
+        private bool hoverElevated;
+        private int hoverSavedSibling;
         private CanvasGroup group;
         private bool savedGroupState;
         private float originalAlpha;
@@ -163,7 +165,8 @@ namespace VC5PvE
             rect.anchoredPosition = originalPosition;
             rect.localScale = originalScale;
 
-            sibling = rect.GetSiblingIndex();
+            sibling = hoverElevated ? hoverSavedSibling : rect.GetSiblingIndex();
+            hoverElevated = false;
             originalPosition = rect.anchoredPosition;
             originalScale = rect.localScale;
             rect.SetAsLastSibling();
@@ -237,6 +240,7 @@ namespace VC5PvE
         {
             if (activeDrag == this) activeDrag = null;
             pointerInside = false;
+            RestoreHoverSibling();
             UpdateEmphasisTarget();
             bool cancelCardSelection = dragging || selected;
             if (dragging)
@@ -306,12 +310,30 @@ namespace VC5PvE
         private void UpdateEmphasisTarget()
         {
             if (dragging) return;
+            if (selected || pointerInside) ElevateForHover();
+            else RestoreHoverSibling();
             float target = selected || pointerInside ? 1f : usable && !SharedCardStyle ? .5f : 0f;
             if (Mathf.Approximately(emphasisTarget, target)) return;
             emphasisFrom = emphasisProgress;
             emphasisTarget = target;
             emphasisElapsed = 0f;
             UpdateBorder();
+        }
+
+        private void ElevateForHover()
+        {
+            if (hoverElevated || dragging || rect == null || rect.parent == null) return;
+            hoverSavedSibling = rect.GetSiblingIndex();
+            hoverElevated = true;
+            rect.SetAsLastSibling();
+        }
+
+        private void RestoreHoverSibling()
+        {
+            if (!hoverElevated || dragging || rect == null || rect.parent == null) return;
+            int maxSibling = rect.parent.childCount - 1;
+            rect.SetSiblingIndex(Mathf.Clamp(hoverSavedSibling, 0, Mathf.Max(0, maxSibling)));
+            hoverElevated = false;
         }
 
         private void ApplyHoverTransform()
