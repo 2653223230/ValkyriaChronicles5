@@ -32,6 +32,11 @@ namespace VC5PvE
         private LineRenderer selectionRing;
         private LineRenderer statusRing, statusRingOuter;
         private LineRenderer shieldAuraRing;
+        private Transform armorBadgeRoot;
+        private SpriteRenderer armorBadgeIcon;
+        private TextMesh armorBadgeText;
+        private readonly TextMesh[] armorBadgeOutlines = new TextMesh[8];
+        private static Sprite sharedArmorShieldSprite;
         private Transform hpFill, hpBack, apRoot;
         private Transform hpValueBack;
         private TextMesh hpValueText;
@@ -135,12 +140,12 @@ namespace VC5PvE
                 if (active)
                     apDiamonds[i].localPosition = new Vector3((i - (ap - 1) * .5f) * .18f, 0f, 0f);
             }
-            statusShield.gameObject.SetActive(state.Shield > 0);
+            statusShield.gameObject.SetActive(false);
             statusMark.gameObject.SetActive(state.MarkExpiresRound > 0);
             statusInspire.gameObject.SetActive(state.InspireExpiresRound > 0);
             if (isFacility)
             {
-                statusShield.gameObject.SetActive(state.Shield > 0);
+                statusShield.gameObject.SetActive(false);
                 statusMark.gameObject.SetActive(false);
                 statusInspire.gameObject.SetActive(false);
             }
@@ -168,19 +173,27 @@ namespace VC5PvE
             {
                 hpValueBack.gameObject.SetActive(showHpValue);
                 if (showHpValue)
-                    hpValueBack.localScale = new Vector3(shield > 0 ? 1.56f : .92f, .24f, .035f);
+                    hpValueBack.localScale = new Vector3(.92f, .24f, .035f);
             }
             if (hpValueText != null)
             {
                 hpValueText.gameObject.SetActive(showHpValue);
                 if (showHpValue)
-                    hpValueText.text = shield > 0 ? (hp + "/" + maxHp + " [盾" + shield + "]") : (hp + " / " + maxHp);
+                    hpValueText.text = hp + " / " + maxHp;
             }
-            if (statusShield != null) statusShield.gameObject.SetActive(shield > 0);
-            if (shieldAuraRing != null)
+            if (statusShield != null) statusShield.gameObject.SetActive(false);
+            if (shieldAuraRing != null) shieldAuraRing.enabled = false;
+            if (armorBadgeRoot != null)
             {
-                shieldAuraRing.enabled = shield > 0;
-                if (shield > 0) SetLineColor(shieldAuraRing, new Color(.34f, .86f, 1f, .82f));
+                bool hasArmor = shield > 0;
+                armorBadgeRoot.gameObject.SetActive(hasArmor);
+                if (hasArmor && armorBadgeText != null)
+                {
+                    string num = shield.ToString();
+                    armorBadgeText.text = num;
+                    for (int i = 0; i < armorBadgeOutlines.Length; i++)
+                        if (armorBadgeOutlines[i] != null) armorBadgeOutlines[i].text = num;
+                }
             }
         }
         private void UpdateApPreview()
@@ -521,6 +534,57 @@ namespace VC5PvE
             statusMark = MakeStatus("Mark", new Vector3(0f, .44f, .04f), new Color(1f, .46f, .33f));
             statusInspire = MakeStatus("Inspire", new Vector3(.24f, .44f, .04f), new Color(1f, .82f, .35f));
 
+            // Hearthstone-style forged silver-iron armor shield badge + thick black-outlined bold white number
+            var badgeGo = new GameObject("Armor Shield Badge");
+            armorBadgeRoot = badgeGo.transform;
+            armorBadgeRoot.SetParent(indicatorRoot, false);
+            armorBadgeRoot.localPosition = new Vector3(.62f, .16f, .055f);
+
+            var iconGo = new GameObject("Shield Icon");
+            iconGo.transform.SetParent(armorBadgeRoot, false);
+            iconGo.transform.localScale = new Vector3(.48f, .48f, 1f);
+            armorBadgeIcon = iconGo.AddComponent<SpriteRenderer>();
+            armorBadgeIcon.sprite = GetOrCreateArmorShieldSprite();
+            armorBadgeIcon.sortingOrder = 14;
+
+            var outlineDirs = new[]
+            {
+                new Vector2(-1f, 0f), new Vector2(1f, 0f), new Vector2(0f, -1f), new Vector2(0f, 1f),
+                new Vector2(-.75f, -.75f), new Vector2(.75f, -.75f), new Vector2(-.75f, .75f), new Vector2(.75f, .75f)
+            };
+            for (int i = 0; i < outlineDirs.Length; i++)
+            {
+                var oGo = new GameObject("Armor Outline " + i);
+                oGo.transform.SetParent(armorBadgeRoot, false);
+                oGo.transform.localPosition = new Vector3(outlineDirs[i].x * .022f, .01f + outlineDirs[i].y * .022f, .016f);
+                oGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                var ot = oGo.AddComponent<TextMesh>();
+                ot.fontSize = 54;
+                ot.fontStyle = FontStyle.Bold;
+                ot.characterSize = .056f;
+                ot.anchor = TextAnchor.MiddleCenter;
+                ot.alignment = TextAlignment.Center;
+                ot.color = new Color(.05f, .05f, .06f, 1f);
+                var oRend = oGo.GetComponent<MeshRenderer>();
+                if (oRend != null) oRend.sortingOrder = 15;
+                armorBadgeOutlines[i] = ot;
+            }
+
+            var numGo = new GameObject("Armor Number");
+            numGo.transform.SetParent(armorBadgeRoot, false);
+            numGo.transform.localPosition = new Vector3(0f, .01f, .024f);
+            numGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            armorBadgeText = numGo.AddComponent<TextMesh>();
+            armorBadgeText.fontSize = 54;
+            armorBadgeText.fontStyle = FontStyle.Bold;
+            armorBadgeText.characterSize = .056f;
+            armorBadgeText.anchor = TextAnchor.MiddleCenter;
+            armorBadgeText.alignment = TextAlignment.Center;
+            armorBadgeText.color = Color.white;
+            var numRend = numGo.GetComponent<MeshRenderer>();
+            if (numRend != null) numRend.sortingOrder = 16;
+            armorBadgeRoot.gameObject.SetActive(false);
+
             statusRing = CreateBillboardRing("Status pulse inner", .30f, .035f);
             statusRingOuter = CreateBillboardRing("Status pulse outer", .36f, .022f);
             statusRing.enabled = false;
@@ -528,6 +592,97 @@ namespace VC5PvE
             shieldAuraRing = CreateBillboardRing("Shield protective aura", .60f, .055f);
             shieldAuraRing.transform.localPosition = new Vector3(0f, .84f, .02f);
             shieldAuraRing.enabled = false;
+        }
+
+        private static Sprite GetOrCreateArmorShieldSprite()
+        {
+            if (sharedArmorShieldSprite != null) return sharedArmorShieldSprite;
+            const int w = 128, h = 144;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            Color darkIron = new Color(.15f, .14f, .13f, 1f);
+            Color silverHi = new Color(.90f, .89f, .85f, 1f);
+            Color silverMid = new Color(.64f, .62f, .58f, 1f);
+            Color grooveDark = new Color(.22f, .21f, .19f, 1f);
+            Color faceLight = new Color(.54f, .52f, .48f, 1f);
+            Color faceDark = new Color(.32f, .30f, .28f, 1f);
+
+            for (int y = 0; y < h; y++)
+            {
+                float ny = (float)y / (h - 1); // 0 = bottom point, 1 = top crown
+                // Hearthstone crowned heater-shield half-width silhouette
+                float maxHalfW;
+                if (ny >= .50f)
+                {
+                    float topT = (ny - .50f) / .50f;
+                    maxHalfW = Mathf.Lerp(.90f, .84f, topT * .65f);
+                }
+                else
+                {
+                    float botT = ny / .50f;
+                    maxHalfW = .90f * Mathf.Pow(botT, .56f);
+                }
+
+                for (int x = 0; x < w; x++)
+                {
+                    float nx = ((float)x / (w - 1)) * 2f - 1f; // -1..+1
+                    float ax = Mathf.Abs(nx);
+                    // Classic subtle central top peak (higher at center, gentle slope to shoulders)
+                    float topEdge = .96f - .10f * ax + .025f * ax * ax;
+                    float distSide = maxHalfW - ax;
+                    float distTop = topEdge - ny;
+                    float distBot = ny - .03f;
+                    float inside = Mathf.Min(distSide, Mathf.Min(distTop, distBot));
+
+                    if (inside < 0f)
+                    {
+                        tex.SetPixel(x, y, Color.clear);
+                        continue;
+                    }
+
+                    Color c;
+                    if (inside < .042f)
+                    {
+                        // Outer forged dark iron border
+                        c = darkIron;
+                    }
+                    else if (inside < .145f)
+                    {
+                        // Raised brushed-silver bevel frame
+                        float bevel = Mathf.Clamp01(.52f + (-nx * .42f + (ny - .48f) * .68f));
+                        c = Color.Lerp(silverMid, silverHi, bevel);
+                    }
+                    else if (inside < .195f)
+                    {
+                        // Recessed dark inner trench (gives deep Hearthstone metal relief!)
+                        c = grooveDark;
+                    }
+                    else if (inside < .230f)
+                    {
+                        // Thin inner highlight lip
+                        c = Color.Lerp(silverMid, silverHi, .45f);
+                    }
+                    else
+                    {
+                        // Forged pewter/steel shield face with subtle vertical crest & diagonal sheen
+                        float grad = Mathf.Clamp01(.25f + ny * .65f - ax * .18f);
+                        c = Color.Lerp(faceDark, faceLight, grad);
+                        float ridge = Mathf.Exp(-Mathf.Pow(ax * 10f, 2f)) * .08f;
+                        float sheen = Mathf.Exp(-Mathf.Pow((nx * .8f + ny - .72f) * 3.2f, 2f)) * .16f;
+                        float lift = ridge + sheen;
+                        c = new Color(Mathf.Clamp01(c.r + lift), Mathf.Clamp01(c.g + lift), Mathf.Clamp01(c.b + lift), 1f);
+                    }
+
+                    c.a = Mathf.Clamp01(inside / .022f);
+                    tex.SetPixel(x, y, c);
+                }
+            }
+            tex.Apply();
+            sharedArmorShieldSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(.5f, .5f), 128f);
+            return sharedArmorShieldSprite;
         }
 
         private SpriteRenderer CreateExecutorLayer(string label, int sortingOffset, float scale, float depth, Color color)

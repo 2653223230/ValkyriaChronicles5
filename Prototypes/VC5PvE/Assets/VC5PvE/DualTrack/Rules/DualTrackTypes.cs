@@ -215,6 +215,7 @@ namespace VC5PvE.DualTrack
         public bool FlankedBonus;
         public int ShieldBroken;
         public bool TriggeredAct2Transition;
+        public bool TriggeredAct3Transition;
         public DState After;
         public List<DPos> Path = new List<DPos>();
         public List<DPos> AffectedCells = new List<DPos>();

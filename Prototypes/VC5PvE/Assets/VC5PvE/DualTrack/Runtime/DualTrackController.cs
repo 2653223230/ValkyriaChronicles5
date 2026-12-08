@@ -46,6 +46,7 @@ namespace VC5PvE.DualTrack
         public string InspectedUnitId { get; private set; }
         public DPos? InspectedPropCell { get; private set; }
         public DAttackMode SelectedAttackMode => GetAttackModeForUnit(SelectedUnitId);
+        public bool PureAimMode { get; private set; }
 
         public string ActiveCardId { get; private set; }
         public bool IsDraggingCard { get; private set; }
@@ -59,6 +60,8 @@ namespace VC5PvE.DualTrack
         public bool TutorialModalConfirmSkip { get; private set; }
         public bool ShowStage2BasicUnlockPopup { get; private set; }
         public bool TutorialAllowsEndTurn => TutorialStep == 0;
+        public bool IsHudHandVisible => State != null && !State.HandHidden && (TutorialStep == 0 || TutorialStep >= 7);
+        public bool IsHudEnergyVisible => State != null && (TutorialStep == 0 || TutorialStep >= 8);
 
         public bool InEndTurnDiscardMode => InputStep == DualInputStep.EndTurnDiscard;
         public readonly HashSet<string> EndTurnDiscardIds = new HashSet<string>();
@@ -250,6 +253,7 @@ namespace VC5PvE.DualTrack
             SelectedUnitId = null;
             InspectedUnitId = null;
             InspectedPropCell = null;
+            PureAimMode = false;
             unitAttackModes.Clear();
             ResetActiveInput();
 
@@ -261,6 +265,8 @@ namespace VC5PvE.DualTrack
             }
             else
             {
+                SelectedUnitId = "vanguard";
+                InspectedUnitId = "vanguard";
                 SyncTutorialBanner();
             }
 
@@ -463,7 +469,9 @@ namespace VC5PvE.DualTrack
                         return true;
                     }
                 }
-                else if (InputStep == DualInputStep.Idle && freeMoveCells.Contains(floor) && State.UnitAt(floor) == null)
+                else if (InputStep == DualInputStep.Idle &&
+                         (freeMoveCells.Contains(floor) || freeAttackCells.Contains(floor)) &&
+                         State.UnitAt(floor) == null)
                 {
                     cell = floor;
                     return true;
@@ -515,17 +523,17 @@ namespace VC5PvE.DualTrack
         public bool TutorialAllowsCard(DCardInstance card)
         {
             if (TutorialStep == 0 || card == null) return true;
-            if (TutorialStep == 3) return card.Kind == DCard.RaisePillar;
-            if (TutorialStep == 10) return card.Kind == DCard.CrossPincer;
+            if (TutorialStep == 9) return card.Kind == DCard.RaisePillar;
+            if (TutorialStep == 16) return card.Kind == DCard.CrossPincer;
             return false;
         }
 
         bool TutorialAllowsUnitSelect(string unitId)
         {
             if (TutorialStep == 0) return true;
-            if (TutorialStep == 2) return unitId == "vanguard";
-            if (TutorialStep == 7) return unitId == "mage";
-            if (TutorialStep == 8 || TutorialStep == 9) return unitId == "archer";
+            if (TutorialStep == 4 || TutorialStep == 5 || TutorialStep == 10 || TutorialStep == 11 || TutorialStep == 12) return unitId == "vanguard";
+            if (TutorialStep == 13) return unitId == "mage";
+            if (TutorialStep == 14 || TutorialStep == 15) return unitId == "archer";
             return false;
         }
 
@@ -535,16 +543,20 @@ namespace VC5PvE.DualTrack
             if (TutorialStep == 4)
                 return action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard" && action.TargetCell == new DPos(1, 3); // B4
             if (TutorialStep == 5)
+                return action.Kind == DActionKind.FreeAttack && action.ActorId == "vanguard" && action.TargetId == "scout_intro"; // B3
+            if (TutorialStep == 10)
+                return action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard" && action.TargetCell == new DPos(1, 3); // B4
+            if (TutorialStep == 11)
                 return action.Kind == DActionKind.FreeAttack && action.ActorId == "vanguard" && action.TargetId == "scout_a"; // B3
-            if (TutorialStep == 6)
+            if (TutorialStep == 12)
                 return action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard" && action.TargetCell == new DPos(2, 2); // C3
-            if (TutorialStep == 7)
+            if (TutorialStep == 13)
                 return action.Kind == DActionKind.FreeAttack && action.ActorId == "mage" &&
                        (action.TargetCell == new DPos(3, 2) || action.TargetId == "captain"); // D3
-            if (TutorialStep == 8)
+            if (TutorialStep == 14)
                 return action.Kind == DActionKind.FreeAttack && action.ActorId == "archer" &&
                        (action.TargetId == "crossbow_a" || action.TargetCell == new DPos(4, 2)); // E3
-            if (TutorialStep == 9)
+            if (TutorialStep == 15)
                 return action.Kind == DActionKind.FreeMove && action.ActorId == "archer" && action.TargetCell == new DPos(4, 2); // E3
             return false;
         }
@@ -552,9 +564,9 @@ namespace VC5PvE.DualTrack
         bool TutorialAllowsCardCommit(DCardInstance card, DAction action)
         {
             if (TutorialStep == 0) return true;
-            if (TutorialStep == 3)
+            if (TutorialStep == 9)
                 return card != null && card.Kind == DCard.RaisePillar && action.TargetCell == new DPos(1, 1); // B2
-            if (TutorialStep == 10)
+            if (TutorialStep == 16)
                 return card != null && card.Kind == DCard.CrossPincer &&
                        (action.TargetId == "captain" || action.TargetCell == new DPos(3, 2)); // D3
             return false;
@@ -563,33 +575,59 @@ namespace VC5PvE.DualTrack
         void AdvanceTutorialAfterAction(DAction action, DPlan plan, DCard? playedKind)
         {
             if (TutorialStep == 0) return;
-            if (TutorialStep == 3 && playedKind == DCard.RaisePillar)
-                TutorialStep = 4;
-            else if (TutorialStep == 4 && action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard")
+            if (TutorialStep == 4 && action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard")
                 TutorialStep = 5;
-            else if (TutorialStep == 5 && action.Kind == DActionKind.FreeAttack && action.ActorId == "vanguard")
+            else if (TutorialStep == 5 && (action.Kind == DActionKind.FreeAttack || plan.TriggeredAct2Transition))
                 TutorialStep = 6;
-            else if (TutorialStep == 6 && action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard")
-                TutorialStep = 7;
-            else if (TutorialStep == 7 && action.Kind == DActionKind.FreeAttack && action.ActorId == "mage")
-                TutorialStep = 8;
-            else if (TutorialStep == 8 && action.Kind == DActionKind.FreeAttack && action.ActorId == "archer")
-                TutorialStep = 9;
-            else if (TutorialStep == 9 && action.Kind == DActionKind.FreeMove && action.ActorId == "archer")
+            else if (TutorialStep == 9 && playedKind == DCard.RaisePillar)
                 TutorialStep = 10;
-            else if (TutorialStep == 10 && (playedKind == DCard.CrossPincer || plan.TriggeredAct2Transition))
+            else if (TutorialStep == 10 && action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard")
                 TutorialStep = 11;
+            else if (TutorialStep == 11 && action.Kind == DActionKind.FreeAttack && action.ActorId == "vanguard")
+                TutorialStep = 12;
+            else if (TutorialStep == 12 && action.Kind == DActionKind.FreeMove && action.ActorId == "vanguard")
+                TutorialStep = 13;
+            else if (TutorialStep == 13 && action.Kind == DActionKind.FreeAttack && action.ActorId == "mage")
+                TutorialStep = 14;
+            else if (TutorialStep == 14 && action.Kind == DActionKind.FreeAttack && action.ActorId == "archer")
+                TutorialStep = 15;
+            else if (TutorialStep == 15 && action.Kind == DActionKind.FreeMove && action.ActorId == "archer")
+                TutorialStep = 16;
+            else if (TutorialStep == 16 && (playedKind == DCard.CrossPincer || plan.TriggeredAct3Transition))
+            {
+                TutorialStep = 17;
+                SelectedUnitId = "vanguard";
+                InspectedUnitId = "vanguard";
+            }
 
             SyncTutorialBanner();
         }
 
-        public void AdvanceIntroStep1()
+        public void AdvanceTutorialIntroStep()
         {
-            if (TutorialStep != 1 || Busy) return;
-            TutorialStep = 2;
+            if (Busy || TutorialStep <= 0) return;
+            DualTrackCopy.TutorialBeat(TutorialStep, out _, out _, out _, out bool isIntro);
+            if (!isIntro) return;
+            if (TutorialStep >= 19)
+            {
+                TutorialStep = 0;
+                PreviewOverlay?.ClearFlankHintCells();
+                SelectUnitInternal("vanguard");
+                TopBannerHint = "教学完成！全部遮罩已撤除 — 用刚抽到的牌和战技自由解决 2 名追兵吧！";
+                RefreshAllVisuals();
+                return;
+            }
+            TutorialStep++;
+            if (TutorialStep == 4 || TutorialStep == 17 || TutorialStep == 18 || TutorialStep == 19)
+            {
+                SelectedUnitId = "vanguard";
+                InspectedUnitId = "vanguard";
+            }
             SyncTutorialBanner();
             RefreshAllVisuals();
         }
+
+        public void AdvanceIntroStep1() => AdvanceTutorialIntroStep();
 
         public void RequestSkipTutorial()
         {
@@ -608,6 +646,8 @@ namespace VC5PvE.DualTrack
         {
             TutorialModalConfirmSkip = false;
             TutorialStep = 0;
+            if (State != null && State.Stage == 1 && State.Act == 1)
+                DualTrackCampaign.AdvanceStage1ToAct2(State);
             PreviewOverlay?.ClearFlankHintCells();
             TopBannerHint = "已进入自由战斗！点队员免费移动与攻击，或直接拖牌进棋盘打连招！";
             var firstAlly = State?.Units.FirstOrDefault(u => u.Player && u.Alive);
@@ -640,7 +680,6 @@ namespace VC5PvE.DualTrack
 
             if (!TutorialAllowsUnitSelect(unitId)) return;
             SelectUnitInternal(unitId);
-            if (TutorialStep == 2 && unitId == "vanguard") { TutorialStep = 3; SyncTutorialBanner(); ShowSelectedUnitRanges(); }
             RefreshHudAndSelection();
         }
 
@@ -656,11 +695,30 @@ namespace VC5PvE.DualTrack
         public void SetSelectedAttackMode(DAttackMode mode)
         {
             if (!CanAct || State.Phase != DPhase.Player || ActiveCardId != null || IsDraggingCard || InEndTurnDiscardMode) return;
-            if (TutorialStep > 0 || !DualTrackRules.IsBasicAttackUnlocked(State)) return;
+            if (TutorialStep > 0) return;
             var u = State.FindUnit(SelectedUnitId);
             if (u == null || !u.Alive || !u.Player || u.AttackUsed) return;
+
+            // F10: Clicking already-active Mage Skill toggles Pure Aim Mode (even in Stage 1 free practice!)
+            if (mode == DAttackMode.Skill && u.Role == DRole.Mage &&
+                GetAttackModeForUnit(u.Id) == DAttackMode.Skill &&
+                DualTrackRules.CanUseAttackMode(u, DAttackMode.Skill, State))
+            {
+                PureAimMode = !PureAimMode;
+                ShowSelectedUnitRanges();
+                if (hoveredCell.HasValue) UpdateHoverPreviewAtCell(hoveredCell.Value);
+                else ClearLivePreview();
+                TopBannerHint = PureAimMode
+                    ? "术师已进入【纯瞄准态】：已临时隐藏脚印，点任意橙圈空地放【星火散射】（再点战技卡恢复走位）"
+                    : "已退出纯瞄准态：点蓝格免费走，点橙圈放【战技 · 星火散射】";
+                Hud?.Render();
+                return;
+            }
+
+            if (!DualTrackRules.IsBasicAttackUnlocked(State)) return;
             if (!DualTrackRules.CanUseAttackMode(u, mode, State)) return;
 
+            PureAimMode = false;
             unitAttackModes[u.Id] = mode;
             ShowSelectedUnitRanges();
             if (hoveredCell.HasValue) UpdateHoverPreviewAtCell(hoveredCell.Value);
@@ -679,6 +737,7 @@ namespace VC5PvE.DualTrack
         void SelectUnitInternal(string unitId)
         {
             ResetActiveInput();
+            PureAimMode = false;
             SelectedUnitId = unitId;
             InspectedUnitId = unitId;
             InspectedPropCell = null;
@@ -703,15 +762,14 @@ namespace VC5PvE.DualTrack
                 return;
             }
 
-            if (u.MoveRemaining > 0)
+            if (u.MoveRemaining > 0 && !PureAimMode)
             {
                 foreach (var kv in DualTrackRules.ReachablePaths(State, u, u.MoveRemaining))
                 {
-                    if (TutorialStep == 4 && kv.Key != new DPos(1, 3)) continue; // B4
-                    if (TutorialStep == 6 && kv.Key != new DPos(2, 2)) continue; // C3
-                    if (TutorialStep == 9 && kv.Key != new DPos(4, 2)) continue; // E3
-                    if (TutorialStep == 1 || TutorialStep == 2 || TutorialStep == 3 || TutorialStep == 5 ||
-                        TutorialStep == 7 || TutorialStep == 8 || TutorialStep == 10 || TutorialStep == 11) continue;
+                    if ((TutorialStep == 4 || TutorialStep == 10) && kv.Key != new DPos(1, 3)) continue; // B4
+                    if (TutorialStep == 12 && kv.Key != new DPos(2, 2)) continue; // C3
+                    if (TutorialStep == 15 && kv.Key != new DPos(4, 2)) continue; // E3
+                    if (TutorialStep != 0 && TutorialStep != 4 && TutorialStep != 10 && TutorialStep != 12 && TutorialStep != 15) continue;
                     freeMoveCells.Add(kv.Key);
                 }
             }
@@ -733,10 +791,9 @@ namespace VC5PvE.DualTrack
                             TargetCell = cell,
                             AttackMode = attackMode
                         };
-                        bool showRing = (u.Role == DRole.Mage && attackMode == DAttackMode.Skill)
-                            ? ((occupant != null && !occupant.Player) || State.BlockingPropAt(cell)?.Kind == DPropKind.ExplosiveBarrel)
-                            : true;
-                        if (!showRing) continue;
+                        // F10: For Mage Starfire, show attack ring on enemies/barrels AND any splashable floor cell not shadowed by a move tile (or ALL cells in PureAimMode)!
+                        if (u.Role == DRole.Mage && attackMode == DAttackMode.Skill && !PureAimMode && freeMoveCells.Contains(cell))
+                            continue;
                         if (!TutorialAllowsFreeAction(testAct)) continue;
                         if (DualTrackRules.Plan(State, testAct).Valid)
                             freeAttackCells.Add(cell);
@@ -769,11 +826,11 @@ namespace VC5PvE.DualTrack
                 return;
             }
 
-            // 3. If a hero is selected, check FreeMove or FreeAttack first!
+            // 3. If a hero is selected, follow 100% consistent Move vs Attack priority (matching UpdateHoverPreviewAtCell!)
             var actor = State.FindUnit(SelectedUnitId);
             if (actor != null && actor.Alive && actor.Player)
             {
-                if (unitAtCell == null && State.BlockingPropAt(cell) == null && actor.MoveRemaining > 0)
+                if (!PureAimMode && freeMoveCells.Contains(cell) && unitAtCell == null && State.BlockingPropAt(cell) == null && actor.MoveRemaining > 0)
                 {
                     var moveAct = new DAction { Kind = DActionKind.FreeMove, ActorId = actor.Id, TargetCell = cell };
                     if (TutorialAllowsFreeAction(moveAct))
@@ -787,7 +844,7 @@ namespace VC5PvE.DualTrack
                     }
                 }
 
-                if (!actor.AttackUsed)
+                if (!actor.AttackUsed && freeAttackCells.Contains(cell))
                 {
                     var atkAct = new DAction
                     {
@@ -855,7 +912,18 @@ namespace VC5PvE.DualTrack
             var occupant = State.UnitAt(cell);
             if (occupant != null && occupant.Player) return;
 
-            if (!actor.AttackUsed)
+            // F10: 100% consistent with OnBoardCellClicked! Move tile shows move preview unless in PureAimMode.
+            if (!PureAimMode && actor.MoveRemaining > 0 && freeMoveCells.Contains(cell) && occupant == null && State.BlockingPropAt(cell) == null)
+            {
+                var mv = new DAction { Kind = DActionKind.FreeMove, ActorId = actor.Id, TargetCell = cell };
+                if (TutorialAllowsFreeAction(mv))
+                {
+                    var p = DualTrackRules.Plan(State, mv);
+                    if (p.Valid) { ShowLivePreview(p); return; }
+                }
+            }
+
+            if (!actor.AttackUsed && freeAttackCells.Contains(cell))
             {
                 var atk = new DAction
                 {
@@ -869,16 +937,6 @@ namespace VC5PvE.DualTrack
                 {
                     var p = DualTrackRules.Plan(State, atk);
                     if (p.Valid) { ShowLivePreview(p); return; }
-                }
-            }
-
-            if (actor.MoveRemaining > 0 && freeMoveCells.Contains(cell))
-            {
-                var mv = new DAction { Kind = DActionKind.FreeMove, ActorId = actor.Id, TargetCell = cell };
-                if (TutorialAllowsFreeAction(mv))
-                {
-                    var p = DualTrackRules.Plan(State, mv);
-                    if (p.Valid) ShowLivePreview(p);
                 }
             }
         }
@@ -1338,6 +1396,7 @@ namespace VC5PvE.DualTrack
             InputStep = DualInputStep.Idle;
             ActiveCardId = null;
             IsDraggingCard = false;
+            PureAimMode = false;
             firstStepUnitId = null;
             firstStepCell = null;
             hoveredCell = null;
@@ -1509,16 +1568,23 @@ namespace VC5PvE.DualTrack
             Busy = false;
 
             // Keep convenience selection during guided tutorial steps
-            if (TutorialStep == 4 || TutorialStep == 5 || TutorialStep == 6) SelectedUnitId = "vanguard";
-            else if (TutorialStep == 9)
+            if (TutorialStep == 4 || TutorialStep == 5 || TutorialStep == 10 || TutorialStep == 11 || TutorialStep == 12)
+                SelectedUnitId = "vanguard";
+            else if (TutorialStep == 15)
             {
                 SelectedUnitId = "archer";
                 PreviewOverlay?.SetFlankHintCells(new[] { new DPos(4, 2) });
             }
-            else if (TutorialStep == 10 || TutorialStep == 11)
+            else if (TutorialStep == 16)
             {
                 SelectedUnitId = null;
                 PreviewOverlay?.ClearFlankHintCells();
+            }
+            else if (TutorialStep == 17 || (TutorialStep == 0 && plan.TriggeredAct3Transition))
+            {
+                PreviewOverlay?.ClearFlankHintCells();
+                SelectedUnitId = "vanguard";
+                InspectedUnitId = "vanguard";
             }
             else
             {

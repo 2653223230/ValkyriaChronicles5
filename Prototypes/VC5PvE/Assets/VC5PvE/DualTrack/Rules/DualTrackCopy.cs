@@ -13,8 +13,12 @@ namespace VC5PvE.DualTrack
         {
             if (s == null) return "";
             if (s.Stage == 1)
-                return s.Act == 1 ? "以战养战教学：赚足能量夹击破盾击败重盾队长" : "自由练手时间：自由运用手牌与战技击败 2 名追兵";
-            return s.Stage2WaveSpawned ? "击败所有敌军（重甲援军已到场）" : "利用爆裂桶与连招清扫山谷敌军";
+            {
+                if (s.Act == 1) return "纯战棋热身：移动并击败前哨斥候";
+                if (s.Act == 2) return "以战养战教学：赚足能量夹击破盾击败重盾队长";
+                return "自由练手时间：自由运用手牌与战技击败 2 名追兵";
+            }
+            return "击败北口重甲护卫与全部山谷敌军";
         }
 
         public static string RoleTitle(DRole role)
@@ -49,8 +53,13 @@ namespace VC5PvE.DualTrack
             if (u == null || s == null) return "";
             if (!u.Alive) return "已倒下";
             int maxMove = DualTrackRules.MoveRange(u);
-            string acts = (u.MoveRemaining > 0 ? "●移" + u.MoveRemaining + "/" + maxMove + " " : "○已移 ") +
-                          (u.AttackUsed ? "○已攻" : "●可攻");
+            string moveDot = u.MoveRemaining > 0
+                ? "<color=#238636>●</color>移" + u.MoveRemaining + "/" + maxMove
+                : "<color=#8E8576>○</color>已移";
+            string atkDot = u.AttackUsed
+                ? "<color=#8E8576>○</color>已攻"
+                : "<color=#C93B2B>●</color>可攻";
+            string acts = moveDot + " " + atkDot;
             switch (u.Role)
             {
                 case DRole.Vanguard:
@@ -108,16 +117,16 @@ namespace VC5PvE.DualTrack
 
         public static string HeroPassiveStrip(DUnit u, DState s, out string progressTag)
         {
-            progressTag = "每次行动";
+            progressTag = "每次行动可触发";
             if (u == null || s == null) return "";
             switch (u.Role)
             {
                 case DRole.Vanguard:
-                    return "★ 充能：敌撞墙/相撞 → 能量 +1";
+                    return "任意敌人撞墙或相撞 → 全队能量+1（不限先锋出手！）";
                 case DRole.Archer:
-                    return "★ 充能：单次>=4伤或杀敌 → 能量 +1";
+                    return "射手单次伤害≥4或杀敌 → 全队能量+1";
                 case DRole.Mage:
-                    return "★ 抽牌：中>=2敌或爆星痕 → 抽 1 牌";
+                    return "单次命中≥2敌，或任意星痕引爆 → 抽1张牌";
                 default:
                     return "";
             }
@@ -266,59 +275,79 @@ namespace VC5PvE.DualTrack
             }
         }
 
-        public static void TutorialCopy(int step, out string title, out string body)
+        public static void TutorialBeat(int step, out DRole speaker, out string tag, out string body, out bool isIntro)
         {
             switch (step)
             {
                 case 1:
-                    title = "1/11 · 战场态势与双轨核心";
-                    body = "前方重盾队长套着【护盾 8】蓝罩！底部是你的手牌与指挥能量槽：手里的【十字夹击】(2能量)能直接破盾，但现在只有 1 能量——靠你的三名棋子以战养战赚够能量！";
+                    speaker = DRole.Vanguard; tag = "第1幕 · 认识战场"; body = "欢迎来到战场！拖空白可转视角，滚轮或双指可缩放。"; isIntro = true;
                     return;
                 case 2:
-                    title = "2/11 · 认识队伍与【先锋】特性";
-                    body = "左上角是小队状态。点击【先锋】查看左下角行动面板：每回合免费移动和出手不花能量！（第 1 关普攻暂锁，先用招牌战技）先锋天赋：把敌人撞上障碍物，全队 +1 能量！";
+                    speaker = DRole.Vanguard; tag = "第1幕 · 认识小队"; body = "左侧是3人小队。绿点代表还能走，红点代表还能打！"; isIntro = true;
                     return;
                 case 3:
-                    title = "3/11 · 卡牌帮战棋造条件！";
-                    body = "左边斥候背后 B2 是空地没墙可撞？按住手牌【升起石柱】拖到 B2 松手造一面墙（花 1 能量，马上用先锋撞回来）！";
+                    speaker = DRole.Vanguard; tag = "第1幕 · 移动与招式"; body = "左下看移动力和招牌攻击，普攻留到第2关再解锁！"; isIntro = true;
                     return;
                 case 4:
-                    title = "4/11 · 免费移动力池";
-                    body = "选中队员时脚下亮起蓝格代表可免费走的范围。点击 B4 走 1 格靠近斥候（先锋共有 3 点移动力，没走完的步数打完人还能继续走！）。";
+                    speaker = DRole.Vanguard; tag = "第1幕 · 传统战棋走位"; body = "先试试传统战棋！点前方蓝格B4，让先锋贴近敌人。"; isIntro = false;
                     return;
                 case 5:
-                    title = "5/11 · 使出招牌战技：撞墙回能！";
-                    body = "敌人脚下亮橙圈代表可直接免费攻击！点击 B3 斥候发动【破阵盾击】，把它撞死在刚造的石柱上，立刻触发先锋天赋 +1 能量回本！";
+                    speaker = DRole.Vanguard; tag = "第1幕 · 传统战棋攻击"; body = "很好！再点橙圈前哨兵，一记【破阵盾击】解决他！"; isIntro = false;
                     return;
                 case 6:
-                    title = "6/11 · 移动力分步走位卡夹击";
-                    body = "看左下角，先锋打完人还剩 2/3 移动力！点击 C3 横走 2 格站到重盾队长正左边，提前卡好左翼夹击位！";
+                    speaker = DRole.Vanguard; tag = "第2幕 · 危机降临！"; body = "糟了！重盾队长套着8点护甲，光靠普通招打不动！"; isIntro = true;
                     return;
                 case 7:
-                    title = "7/11 · 认识【术师】：群伤挂星痕与抽牌天赋";
-                    body = "点击中路【术师】再点 D3 队长！她的【星火散射】十字群伤并挂爆炸印记【星痕】；只要一次打中 2 名敌人或引爆星痕，就立刻抽 1 张牌！";
+                    speaker = DRole.Mage; tag = "第2幕 · 卡牌救场！"; body = "别怕，我们还有【战术卡牌】！这张『十字夹击』能破盾！"; isIntro = true;
                     return;
                 case 8:
-                    title = "8/11 · 认识【射手】：架狙重矢与回能天赋";
-                    body = "点击右路【射手】！她没迈过步时默认激活 4 格 5 伤【架狙重矢】，单次 >=4 伤或杀敌就 +1 能量！原地一箭秒杀 E3 弩手凑齐 2 能量，还能引爆星痕再抽 1 牌！";
+                    speaker = DRole.Mage; tag = "第2幕 · 能量不够？"; body = "打牌要花【能量】——破盾要2费，现在只有1费，怎么赚？"; isIntro = true;
                     return;
                 case 9:
-                    title = "9/11 · 地面金框指路：先射后走凑夹击！";
-                    body = "射手原地开枪还留着完整的 2/2 移动力！看刚腾空的队长正右侧 E3 亮起金色提示框——点 E3 走进去，与左侧先锋形成左右夹击！";
+                    speaker = DRole.Vanguard; tag = "第2幕 · 卡牌造墙"; body = "把怪撞墙就能【能量+1】！拖『升起石柱』到B2造墙！"; isIntro = false;
                     return;
                 case 10:
-                    title = "10/11 · 终极破盾爽杀！";
-                    body = "手里的【十字夹击】已燃起金光！拖到重盾队长头上松手——直接破除全部蓝色护盾、全员齐射 +3 伤秒杀，还返还 1 能量！";
+                    speaker = DRole.Vanguard; tag = "第2幕 · 先锋走位"; body = "石柱造好了！点蓝格B4贴近斥候，准备把他撞上墙！"; isIntro = false;
                     return;
                 case 11:
-                    title = "11/11 · 干得漂亮！自由练手时间";
-                    body = "教学结束！路口赶来 2 名小追兵，全员行动已刷新。尽情用刚抽到的【移形换影】【冲击气浪】与石柱自由组合，清掉它们就能选新牌进第 2 关！";
+                    speaker = DRole.Vanguard; tag = "第2幕 · 撞墙回能！"; body = "点橙圈B3盾击！撞上石柱秒杀斥候，触发被动【能量+1】！"; isIntro = false;
+                    return;
+                case 12:
+                    speaker = DRole.Vanguard; tag = "第2幕 · 剩余移动力卡位"; body = "能量到手！我还有2点移动力，点C3卡住队长左翼！"; isIntro = false;
+                    return;
+                case 13:
+                    speaker = DRole.Mage; tag = "第2幕 · 术师双中抽牌"; body = "换我啦！用【星火散射】点D3同打2敌，挂星痕顺便抽牌！"; isIntro = false;
+                    return;
+                case 14:
+                    speaker = DRole.Archer; tag = "第2幕 · 射手远狙回能"; body = "看我的！原地狙杀E3弩手——【能量+1】凑齐2费，连爆双星痕！"; isIntro = false;
+                    return;
+                case 15:
+                    speaker = DRole.Archer; tag = "第2幕 · 先射后走踩金框"; body = "我还没迈步！点亮起的金框E3，和先锋左右夹住队长！"; isIntro = false;
+                    return;
+                case 16:
+                    speaker = DRole.Vanguard; tag = "第2幕 · 破盾高潮！"; body = "2能量和左右包夹齐了！拖金框『十字夹击』砸队长，破盾秒杀！"; isIntro = false;
+                    return;
+                case 17:
+                    speaker = DRole.Vanguard; tag = "教学复盘 · 小队状态栏"; body = "打得漂亮！左上小队栏随时看血量，绿点可走、红点可攻！"; isIntro = true;
+                    return;
+                case 18:
+                    speaker = DRole.Mage; tag = "教学复盘 · 技能说明台"; body = "左下是技能说明台，看移动力和招式；第2关解锁普攻后点这里切招！"; isIntro = true;
+                    return;
+                case 19:
+                    speaker = DRole.Archer; tag = "教学复盘 · 核心被动引擎！"; body = "最关键是最底下【核心被动】！碰撞不限谁推都能回能，善用被动抽牌超爽！"; isIntro = true;
                     return;
                 default:
-                    title = "";
+                    speaker = DRole.Vanguard;
+                    tag = "";
                     body = "";
+                    isIntro = false;
                     return;
             }
+        }
+
+        public static void TutorialCopy(int step, out string title, out string body)
+        {
+            TutorialBeat(step, out _, out title, out body, out _);
         }
     }
 }

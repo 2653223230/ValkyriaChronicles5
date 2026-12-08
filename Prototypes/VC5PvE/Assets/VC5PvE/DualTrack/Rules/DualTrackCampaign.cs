@@ -35,7 +35,7 @@ namespace VC5PvE.DualTrack
             return deck;
         }
 
-        /// <summary>Stage 1 · Act 1: 3-hero full-HUD tutorial ("以战养战": Pillar -> Bash -> Starfire Draw -> Snipe -> CrossPincer Break).</summary>
+        /// <summary>Stage 1 · Act 1: pure tactics warm-up, followed by the card-combo tutorial and free practice.</summary>
         public static DState CreateStage1(int seed = 17, IEnumerable<DCardInstance> customDeck = null)
         {
             var s = new DState
@@ -46,17 +46,14 @@ namespace VC5PvE.DualTrack
                 Energy = 1,
                 Seed = seed,
                 Phase = DPhase.Player,
-                HandHidden = false
+                HandHidden = true
             };
 
             AddUnit(s, "vanguard", DRole.Vanguard, "先锋", true, 9, new DPos(1, 4)); // B5
             AddUnit(s, "mage", DRole.Mage, "术师", true, 6, new DPos(3, 4));         // D5
             AddUnit(s, "archer", DRole.Archer, "射手", true, 6, new DPos(4, 4));     // E5
 
-            AddUnit(s, "scout_a", DRole.Scout, "轻装斥候", false, 4, new DPos(1, 2)); // B3 (B2 behind is empty for RaisePillar!)
-            var captain = AddUnit(s, "captain", DRole.HeavyGuard, "重盾队长", false, 7, new DPos(3, 2)); // D3
-            captain.Shield = 8;
-            AddUnit(s, "crossbow_a", DRole.Crossbow, "帝国弩手", false, 6, new DPos(4, 2)); // E3 (right beside D3!)
+            AddUnit(s, "scout_intro", DRole.Scout, "前哨斥候", false, 2, new DPos(1, 2)); // B3
 
             var pool = (customDeck ?? CreateInitialDeck()).Select(c => c.Clone()).ToList();
             DCardInstance Take(DCard kind)
@@ -73,7 +70,7 @@ namespace VC5PvE.DualTrack
                 if (c != null) s.Hand.Add(c);
             }
 
-            // Deterministic top-of-deck draws for Mage passive & free-practice Act 2
+            // Deterministic top-of-deck draws for the Act 2 combo tutorial and Act 3 free practice.
             var topCards = new List<DCardInstance>();
             foreach (var k in new[] { DCard.SwapPlaces, DCard.Shockwave, DCard.TacticalEncore })
             {
@@ -86,10 +83,48 @@ namespace VC5PvE.DualTrack
             return s;
         }
 
-        /// <summary>Stage 1 · Act 2: Free-practice playground with 2 pursuers and refreshed squad!</summary>
+        /// <summary>Stage 1 · Act 1 to Act 2: reset the squad and deploy the card-combo tutorial wave.</summary>
         public static void AdvanceStage1ToAct2(DState s, DPlan plan = null)
         {
             s.Act = 2;
+            s.HandHidden = false;
+            s.Energy = 1;
+            s.FirstKillBonusUsed = false;
+            s.VanguardPassiveCount = 0;
+            s.ArcherPassiveCount = 0;
+            s.MagePassiveCount = 0;
+            s.HadCollisionOrStarburstThisRound = false;
+
+            foreach (var ally in s.Units.Where(u => u.Player && u.Alive))
+            {
+                switch (ally.Id)
+                {
+                    case "vanguard": ally.Position = new DPos(1, 4); break; // B5
+                    case "mage": ally.Position = new DPos(3, 4); break; // D5
+                    case "archer": ally.Position = new DPos(4, 4); break; // E5
+                }
+                ally.MoveRemaining = DualTrackRules.MoveRange(ally);
+                ally.MoveUsed = false;
+                ally.AttackUsed = false;
+            }
+
+            s.Props.Clear();
+            AddUnit(s, "scout_a", DRole.Scout, "轻装斥候", false, 4, new DPos(1, 2)); // B3
+            var captain = AddUnit(s, "captain", DRole.HeavyGuard, "重盾队长", false, 7, new DPos(3, 2)); // D3
+            captain.Shield = 8;
+            AddUnit(s, "crossbow_a", DRole.Crossbow, "帝国弩手", false, 6, new DPos(4, 2)); // E3
+
+            if (plan != null)
+            {
+                plan.TriggeredAct2Transition = true;
+                plan.Events.Add(new DEvent { Kind = DEventKind.WaveArrived, ActorId = "captain", To = new DPos(3, 2), Label = "重盾队长带队压境！" });
+            }
+        }
+
+        /// <summary>Stage 1 · Act 2 to Act 3: refresh survivors and deploy the free-practice pursuers.</summary>
+        public static void AdvanceStage1ToAct3(DState s, DPlan plan = null)
+        {
+            s.Act = 3;
             s.HandHidden = false;
             if (s.Energy < 2) s.Energy = 2;
             s.FirstKillBonusUsed = false;
@@ -105,8 +140,8 @@ namespace VC5PvE.DualTrack
                 ally.AttackUsed = false;
             }
 
-            AddUnit(s, "scout_free", DRole.Scout, "轻装斥候", false, 4, FreeCellNear(s, new DPos(2, 1)));   // C2
-            AddUnit(s, "patrol_free", DRole.Patrol, "盾牌巡兵", false, 6, FreeCellNear(s, new DPos(4, 1))); // E2
+            AddUnit(s, "scout_free", DRole.Scout, "轻装斥候", false, 4, new DPos(2, 1)); // C2
+            AddUnit(s, "patrol_free", DRole.Patrol, "盾牌巡兵", false, 6, new DPos(4, 1)); // E2
 
             while (s.Hand.Count < 4 && s.Deck.Count > 0)
             {
@@ -116,12 +151,12 @@ namespace VC5PvE.DualTrack
 
             if (plan != null)
             {
-                plan.TriggeredAct2Transition = true;
+                plan.TriggeredAct3Transition = true;
                 plan.Events.Add(new DEvent { Kind = DEventKind.WaveArrived, ActorId = "patrol_free", To = new DPos(4, 1), Label = "教学完成！2 名追兵赶到，开始自由练手！" });
             }
         }
 
-        /// <summary>Stage 2 · 乱石山谷: Combo playground with natural Explosive Barrels + Wave 2 Heavy Guard!</summary>
+        /// <summary>Stage 2 · 乱石山谷: six-enemy Heavy Guard combo playground.</summary>
         public static DState CreateStage2(int seed, IEnumerable<DCardInstance> campaignDeck, string openingRewardCardId = null)
         {
             var s = new DState
@@ -133,6 +168,7 @@ namespace VC5PvE.DualTrack
                 Seed = seed,
                 Phase = DPhase.Player,
                 HandHidden = false,
+                Stage2WaveSpawned = true,
                 OpeningRewardCardId = openingRewardCardId
             };
 
@@ -147,12 +183,14 @@ namespace VC5PvE.DualTrack
             AddBarrel(s, new DPos(2, 2)); // C3
             AddBarrel(s, new DPos(4, 3)); // E4
 
-            // Initial wave: five enemies, with the two patrols next to barrels.
-            AddUnit(s, "scout_1", DRole.Scout, "轻装斥候", false, 5, new DPos(1, 3));      // B4
+            // All six enemies are deployed face-up at battle start.
+            var guard = AddUnit(s, "heavy_guard", DRole.HeavyGuard, "重甲护卫", false, 10, new DPos(3, 1)); // D2
+            guard.Shield = 4;
             AddUnit(s, "patrol_1", DRole.Patrol, "盾牌巡兵", false, 8, new DPos(3, 2));    // D3
             AddUnit(s, "patrol_2", DRole.Patrol, "盾牌巡兵", false, 8, new DPos(4, 2));    // E3
-            AddUnit(s, "crossbow_1", DRole.Crossbow, "帝国弩手", false, 5, new DPos(1, 1)); // B2
+            AddUnit(s, "scout_1", DRole.Scout, "轻装斥候", false, 5, new DPos(1, 3));      // B4
             AddUnit(s, "scout_2", DRole.Scout, "轻装斥候", false, 5, new DPos(5, 3));      // F4
+            AddUnit(s, "crossbow_1", DRole.Crossbow, "帝国弩手", false, 5, new DPos(1, 1)); // B2
 
             var cards = (campaignDeck ?? CreateInitialDeck()).Select(c => c.Clone()).ToList();
 

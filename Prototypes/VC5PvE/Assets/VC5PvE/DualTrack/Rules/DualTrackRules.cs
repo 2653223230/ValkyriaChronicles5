@@ -1033,13 +1033,6 @@ namespace VC5PvE.DualTrack
             }
         }
 
-        static void CheckStage2Wave(DState s, DPlan plan, int playerRound)
-        {
-            if (s.Stage == 2 && !s.Stage2WaveSpawned &&
-                (playerRound >= 2 || s.Units.Count(u => !u.Player && u.Alive) <= 2))
-                DualTrackCampaign.SpawnStage2Reinforcements(s, plan);
-        }
-
         static void CheckVictoryOrTransition(DState s, DPlan plan)
         {
             if (s.Phase == DPhase.DiscardingForCard) return;
@@ -1051,13 +1044,17 @@ namespace VC5PvE.DualTrack
                 return;
             }
 
-            CheckStage2Wave(s, plan, s.Round);
             bool anyEnemy = s.Units.Any(u => !u.Player && u.Alive);
             if (!anyEnemy)
             {
                 if (s.Stage == 1 && s.Act == 1)
                 {
                     DualTrackCampaign.AdvanceStage1ToAct2(s, plan);
+                    return;
+                }
+                if (s.Stage == 1 && s.Act == 2)
+                {
+                    DualTrackCampaign.AdvanceStage1ToAct3(s, plan);
                     return;
                 }
                 s.Phase = DPhase.Won;
@@ -1199,12 +1196,12 @@ namespace VC5PvE.DualTrack
 
             if (!startNextRound) return;
 
-            CheckStage2Wave(s, plan, s.Round + 1);
-
             if (!s.Units.Any(u => !u.Player && u.Alive))
             {
                 if (s.Stage == 1 && s.Act == 1)
                     DualTrackCampaign.AdvanceStage1ToAct2(s, plan);
+                else if (s.Stage == 1 && s.Act == 2)
+                    DualTrackCampaign.AdvanceStage1ToAct3(s, plan);
                 else
                 {
                     s.Phase = DPhase.Won;

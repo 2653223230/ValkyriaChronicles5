@@ -35,7 +35,7 @@ namespace VC5PvE.DualTrack
         private Text hintLabel;
 
         // Redesigned Action Switcher & Clean Inspect Card (Left sidebar)
-        private RectTransform infoCard, heroActionRoot, inspectRoot;
+        private RectTransform infoCard, heroActionRoot, inspectRoot, passiveBox;
         private Text infoTitle, infoStats;
         private Image movePillBg, actPillBg;
         private Text movePillText, actPillText;
@@ -56,7 +56,11 @@ namespace VC5PvE.DualTrack
         private Text inspectLine1, inspectLine2;
 
         // Bottom Energy & Deck Bar
-        private RectTransform energyBar, handContainer;
+        private RectTransform energyBar, handContainer, roundStatusPanel, cameraHintPill;
+        private CanvasGroup energyBarCg;
+        private bool wasHandVisible, wasEnergyVisible;
+        private readonly Vector2 handRestPos = new Vector2(392, -852);
+        private readonly Vector2 energyRestPos = new Vector2(392, -792);
         private Text energyTitle, energyCountText, energyDeltaText, deckCountText, roundStatusText;
         private readonly Image[] energyPips = new Image[DState.MaxEnergy];
 
@@ -161,7 +165,7 @@ namespace VC5PvE.DualTrack
             missionSubtitle.verticalOverflow = VerticalWrapMode.Overflow;
 
             // Redesigned Bottom-Left Action Switcher Card (No 5x5 grid, no prose wall!)
-            infoCard = BattleHud.Panel(root, "Action Switcher Card", 26, 420, 348, 444, WarmPaper, new Color32(204, 176, 130, 255));
+            infoCard = BattleHud.Panel(root, "Action Switcher Card", 26, 420, 348, 476, WarmPaper, new Color32(204, 176, 130, 255));
             infoCard.GetComponent<Image>().raycastTarget = true;
             var headerBar = BattleHud.Panel(infoCard, "Info Header", 0, 0, 348, 48, PineDark);
             headerBar.GetComponent<Image>().raycastTarget = false;
@@ -172,7 +176,7 @@ namespace VC5PvE.DualTrack
             infoStats.raycastTarget = false;
 
             // --- Hero Action Switcher Body ---
-            heroActionRoot = BattleHud.Rect(infoCard, "Hero Action Body", 0, 48, 348, 396);
+            heroActionRoot = BattleHud.Rect(infoCard, "Hero Action Body", 0, 48, 348, 428);
 
             // Row 1: Dual Status Pills (Move + Attack)
             var mvPill = BattleHud.Panel(heroActionRoot, "Move Pill", 12, 10, 158, 30, new Color32(29, 111, 138, 255));
@@ -210,17 +214,24 @@ namespace VC5PvE.DualTrack
                 out skillCardBtn, out skillCardBg, out skillCardBorder, out skillRadioText, out skillTitleText,
                 out skillRangeBg, out skillRangeText, skillBadgeBgs, skillBadgeTexts, out skillNoteText);
 
-            // Row 5: Compact 1-Line Passive Strip
-            var passiveStrip = BattleHud.Panel(heroActionRoot, "Passive Strip", 12, 342, 324, 40, new Color32(239, 224, 196, 255));
-            passiveStrip.GetComponent<Image>().raycastTarget = false;
-            passiveText = BattleHud.Label(passiveStrip, "Passive Copy", 10, 6, 256, 28, 14, new Color32(34, 92, 72, 255), font);
-            passiveText.resizeTextForBestFit = true;
-            passiveText.resizeTextMinSize = 12;
-            passiveText.resizeTextMaxSize = 14;
-            passiveText.raycastTarget = false;
-            passiveProgress = BattleHud.Label(passiveStrip, "Passive Progress", 268, 6, 46, 28, 14, new Color32(34, 92, 72, 255), font);
+            // Row 5: Prominent Core Passive Highlight Box (F15: clear badge + full trigger tag + 2-line rule!)
+            passiveBox = BattleHud.Panel(heroActionRoot, "Core Passive Box", 12, 338, 324, 78,
+                new Color32(248, 236, 204, 255), new Color32(214, 146, 36, 255));
+            passiveBox.GetComponent<Image>().raycastTarget = false;
+            var passiveBadge = BattleHud.Panel(passiveBox, "Passive Badge", 8, 6, 108, 24, new Color32(28, 96, 74, 255));
+            passiveBadge.GetComponent<Image>().raycastTarget = false;
+            var passiveBadgeTxt = BattleHud.Label(passiveBadge, "Badge Text", 4, 2, 100, 20, 13, new Color32(255, 244, 204, 255), font);
+            passiveBadgeTxt.alignment = TextAnchor.MiddleCenter;
+            passiveBadgeTxt.text = "★ 核心被动";
+            passiveBadgeTxt.raycastTarget = false;
+
+            passiveProgress = BattleHud.Label(passiveBox, "Passive Progress", 122, 6, 194, 24, 13, new Color32(158, 84, 16, 255), font);
             passiveProgress.alignment = TextAnchor.MiddleRight;
             passiveProgress.raycastTarget = false;
+
+            passiveText = BattleHud.Label(passiveBox, "Passive Copy", 10, 32, 304, 42, 14, new Color32(34, 46, 38, 255), font);
+            passiveText.verticalOverflow = VerticalWrapMode.Overflow;
+            passiveText.raycastTarget = false;
 
             // --- Enemy / Prop Clean Inspect Body (No 5x5 grid!) ---
             inspectRoot = BattleHud.Rect(infoCard, "Clean Inspect Body", 0, 48, 348, 250);
@@ -376,9 +387,19 @@ namespace VC5PvE.DualTrack
             hintLabel.resizeTextMinSize = 16;
             hintLabel.resizeTextMaxSize = 22;
 
+            // F11: Permanent subtle top-right camera control hint pill (non-blocking)
+            cameraHintPill = BattleHud.Panel(root, "Camera Hint Pill", 1510, 18, 384, 42, new Color32(28, 38, 35, 186), new Color32(216, 176, 112, 160));
+            cameraHintPill.GetComponent<Image>().raycastTarget = false;
+            var camLbl = BattleHud.Label(cameraHintPill, "Camera Hint Text", 10, 6, 364, 30, 17, new Color32(248, 238, 214, 235), font);
+            camLbl.alignment = TextAnchor.MiddleCenter;
+            camLbl.text = "拖空白转视角 · 滚轮/双指缩放";
+            foreach (var g in cameraHintPill.GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
+
             // Energy Bar (5 crystals + Deck/Discard counts)
             energyBar = BattleHud.Panel(root, "Command Energy Bar", 392, 792, 872, 50, PineDark);
             energyBar.GetComponent<Image>().raycastTarget = false;
+            energyBarCg = energyBar.gameObject.AddComponent<CanvasGroup>();
+            energyBarCg.blocksRaycasts = false;
             energyTitle = BattleHud.Label(energyBar, "Energy Label", 16, 8, 120, 34, 21, WarmPaper, font);
             energyTitle.text = "指挥能量";
 
@@ -399,9 +420,9 @@ namespace VC5PvE.DualTrack
             deckCountText = BattleHud.Label(energyBar, "Deck Status", 668, 9, 190, 32, 17, new Color32(218, 206, 184, 255), font);
             deckCountText.alignment = TextAnchor.MiddleRight;
 
-            var turnPanel = BattleHud.Panel(root, "Round Status", 1276, 792, 304, 50, new Color32(36, 62, 56, 225));
-            turnPanel.GetComponent<Image>().raycastTarget = false;
-            roundStatusText = BattleHud.Label(turnPanel, "Round Label", 14, 9, 266, 32, 19, WarmPaper, font);
+            roundStatusPanel = BattleHud.Panel(root, "Round Status", 1276, 792, 304, 50, new Color32(36, 62, 56, 225));
+            roundStatusPanel.GetComponent<Image>().raycastTarget = false;
+            roundStatusText = BattleHud.Label(roundStatusPanel, "Round Label", 14, 9, 266, 32, 19, WarmPaper, font);
             roundStatusText.alignment = TextAnchor.MiddleCenter;
 
             endTurnBtn = BattleHud.ButtonAt(root, "结束回合", 1604, 898, 276, 76, font, flow.OnEndTurnClicked, true);
@@ -488,6 +509,7 @@ namespace VC5PvE.DualTrack
             RectTransform target = null;
             if (key == "energy") target = energyBar;
             else if (key == "infocard") target = infoCard;
+            else if (key == "passive") target = passiveBox;
             else if (key == "party") target = Legacy?.PartyPanel?.transform.Find("Party panel") as RectTransform;
             else if (key == "endturn") target = endTurnBtn.transform as RectTransform;
             else if (key == "skip") target = skipTutorialBtn.transform as RectTransform;
@@ -591,6 +613,25 @@ namespace VC5PvE.DualTrack
             }
         }
 
+        IEnumerator PlayPanelReveal(RectTransform target, CanvasGroup cg, Vector2 restPos)
+        {
+            if (target == null || cg == null) yield break;
+            Vector2 startPos = restPos + new Vector2(0f, -28f);
+            cg.alpha = 0f;
+            target.anchoredPosition = startPos;
+            const float dur = .32f;
+            for (float t = 0f; t < dur; t += Time.unscaledDeltaTime)
+            {
+                if (target == null || cg == null) yield break;
+                float k = Mathf.SmoothStep(0f, 1f, t / dur);
+                cg.alpha = k;
+                target.anchoredPosition = Vector2.Lerp(startPos, restPos, k);
+                yield return null;
+            }
+            if (target != null) target.anchoredPosition = restPos;
+            if (cg != null) cg.alpha = 1f;
+        }
+
         public void Render()
         {
             if (flow == null || flow.State == null) return;
@@ -626,10 +667,22 @@ namespace VC5PvE.DualTrack
             // 2. Simplified Info Card (Ally / Enemy / Prop)
             RenderSimplifiedInfoCard(s);
 
-            // 3. Energy & Hand visibility (Hidden during Stage 1 Act 1 pure-SRPG warm-up!)
-            bool showCards = !s.HandHidden;
-            energyBar.gameObject.SetActive(true); // Keep energy bar visible so player sees ⚡+2 fill up in Act 1!
+            // 3. Energy & Hand visibility (F13: Hidden in Act 1 & Step 6, smoothly slide-up fade-in at Step 7 & Step 8!)
+            bool showCards = flow.IsHudHandVisible;
+            bool showEnergy = flow.IsHudEnergyVisible;
+            energyBar.gameObject.SetActive(showEnergy);
+            if (roundStatusPanel != null) roundStatusPanel.gameObject.SetActive(showEnergy);
             handContainer.gameObject.SetActive(showCards);
+
+            if (showCards && !wasHandVisible && flow.TutorialStep > 0)
+            {
+                var handCg = handContainer.GetComponent<CanvasGroup>() ?? handContainer.gameObject.AddComponent<CanvasGroup>();
+                StartCoroutine(PlayPanelReveal(handContainer, handCg, handRestPos));
+            }
+            if (showEnergy && !wasEnergyVisible && flow.TutorialStep > 0)
+                StartCoroutine(PlayPanelReveal(energyBar, energyBarCg, energyRestPos));
+            wasHandVisible = showCards;
+            wasEnergyVisible = showEnergy;
 
             int costPreview = flow.PreviewEnergyCost;
             int gainPreview = flow.PreviewEnergyGain;
@@ -786,8 +839,8 @@ namespace VC5PvE.DualTrack
                 return;
             }
 
-            // 3. Friendly Hero Action Switcher ([普攻] vs [战技] radio cards)
-            infoCard.sizeDelta = new Vector2(348, 444);
+            // 3. Friendly Hero Action Switcher ([普攻] vs [战技] radio cards + Prominent Core Passive Box)
+            infoCard.sizeDelta = new Vector2(348, 476);
             heroActionRoot.gameObject.SetActive(true);
             inspectRoot.gameObject.SetActive(false);
 
@@ -822,14 +875,25 @@ namespace VC5PvE.DualTrack
             bool stage1ArcherFallback = !basicUnlocked && unit.Role == DRole.Archer && unit.MoveUsed;
             DAttackMode displaySkillMode = stage1ArcherFallback ? DAttackMode.Basic : DAttackMode.Skill;
             DualTrackCopy.HeroActionInfo(unit.Role, displaySkillMode, out string sTitle, out string sRange, out string[] sBadges, out string sNote);
+            bool canPureAim = !flow.Busy && s.Phase == DPhase.Player && flow.TutorialStep == 0 && !unit.AttackUsed &&
+                              unit.Role == DRole.Mage && !skillLocked && activeMode == DAttackMode.Skill;
+            bool inPureAim = canPureAim && flow.PureAimMode;
             skillTitleText.text = stage1ArcherFallback ? "招牌 · 鹰眼速射" : sTitle;
             skillRangeText.text = (!stage1ArcherFallback && skillLocked) ? "已移动锁定" : sRange;
-            skillNoteText.text = stage1ArcherFallback
-                ? "本回合已移动，自动切换为 3 格 3 伤速射（下回合恢复架狙）"
-                : ((!stage1ArcherFallback && skillLocked) ? "本回合已移动，无法站定架狙（下回合恢复）" : sNote);
-            skillCardBtn.interactable = canSwitch && !skillLocked;
+            skillNoteText.text = inPureAim
+                ? "纯瞄准态：已隐藏脚印，点任意橙圈空地施法（再点恢复走位）"
+                : stage1ArcherFallback
+                    ? "本回合已移动，自动切换为 3 格 3 伤速射（下回合恢复架狙）"
+                    : ((!stage1ArcherFallback && skillLocked) ? "本回合已移动，无法站定架狙（下回合恢复）" : sNote);
+            skillCardBtn.interactable = (canSwitch || canPureAim) && !skillLocked;
             StyleActionCard(skillCardBg, skillCardBorder, skillRangeBg, skillRadioText,
                 skillActive, locked: !stage1ArcherFallback && skillLocked, acted: unit.AttackUsed);
+            if (inPureAim)
+            {
+                skillCardBorder.color = new Color32(246, 152, 24, 255);
+                skillRadioText.text = "★ 瞄准";
+                skillRadioText.color = new Color32(214, 92, 12, 255);
+            }
             RenderBadgeRow(skillBadgeBgs, skillBadgeTexts, sBadges, isSkill: !stage1ArcherFallback, dimmed: unit.AttackUsed || (!stage1ArcherFallback && skillLocked));
 
             // Center OR divider

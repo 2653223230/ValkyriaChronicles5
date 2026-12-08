@@ -9,39 +9,50 @@ namespace VC5PvE.DualTrack.Tests
         public void Stage1_FullTutorialAndComboWalkthrough_WinsCleanly()
         {
             var state = DualTrackCampaign.CreateStage1(17);
-            Assert.That(state.HandHidden, Is.False);
+            Assert.That(state.Act, Is.EqualTo(1));
+            Assert.That(state.HandHidden, Is.True);
             Assert.That(state.Energy, Is.EqualTo(1));
             Assert.That(DualTrackRules.IsBasicAttackUnlocked(state), Is.False);
-            AssertDeployment(state, "scout_a", new DPos(1, 2), 4);
-            AssertDeployment(state, "captain", new DPos(3, 2), 7);
-            Assert.That(state.FindUnit("captain").Shield, Is.EqualTo(8));
-            AssertDeployment(state, "crossbow_a", new DPos(4, 2), 6);
+            AssertDeployment(state, "scout_intro", new DPos(1, 2), 2);
+            Assert.That(state.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(1));
+            Assert.That(state.Hand.Select(c => c.Kind), Is.EquivalentTo(new[] { DCard.RaisePillar, DCard.CrossPincer }));
+            Assert.That(state.Deck.Take(3).Select(c => c.Kind), Is.EqualTo(new[] { DCard.SwapPlaces, DCard.Shockwave, DCard.TacticalEncore }));
 
             // Stage 1 locks Vanguard Basic Attack
             Assert.That(DualTrackRules.CanUseAttackMode(state.FindUnit("vanguard"), DAttackMode.Basic, state), Is.False);
 
-            // Step 3: Raise Pillar at B2(1,1) -> Energy 1 -> 0
+            // Act 1: move and defeat the 2 HP scout to trigger the first transition.
+            ApplyValid(state, new DAction { Kind = DActionKind.FreeMove, ActorId = "vanguard", TargetCell = new DPos(1, 3) });
+            var act1Kill = ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "vanguard", TargetId = "scout_intro" });
+            Assert.That(state.FindUnit("scout_intro").Alive, Is.False);
+            Assert.That(act1Kill.TriggeredAct2Transition, Is.True);
+            Assert.That(act1Kill.Events.Any(e => e.Kind == DEventKind.WaveArrived && e.ActorId == "captain" && e.To == new DPos(3, 2) && e.Label == "重盾队长带队压境！"), Is.True);
+            Assert.That(state.Act, Is.EqualTo(2));
+            Assert.That(state.HandHidden, Is.False);
+            Assert.That(state.Energy, Is.EqualTo(1));
+            AssertDeployment(state, "scout_a", new DPos(1, 2), 4);
+            AssertDeployment(state, "captain", new DPos(3, 2), 7);
+            Assert.That(state.FindUnit("captain").Shield, Is.EqualTo(8));
+            AssertDeployment(state, "crossbow_a", new DPos(4, 2), 6);
+            Assert.That(state.Props, Is.Empty);
+            Assert.That(state.FindUnit("vanguard").Position, Is.EqualTo(new DPos(1, 4)));
+            Assert.That(state.FindUnit("mage").Position, Is.EqualTo(new DPos(3, 4)));
+            Assert.That(state.FindUnit("archer").Position, Is.EqualTo(new DPos(4, 4)));
+
+            // Act 2: raise a pillar, bash the scout into it, and build a flanking combo.
             var pillarCard = state.Hand.First(c => c.Kind == DCard.RaisePillar);
             ApplyValid(state, new DAction { Kind = DActionKind.PlayCard, CardId = pillarCard.Id, TargetCell = new DPos(1, 1) });
             Assert.That(state.Energy, Is.EqualTo(0));
-            Assert.That(state.BlockingPropAt(new DPos(1, 1))?.Kind, Is.EqualTo(DPropKind.StonePillar));
-
-            // Step 4-5: Vanguard walks 1 step to B4(1,3), bashes scout_a into B2 pillar -> +1 energy ONLY (no hidden first-kill bonus!)
             ApplyValid(state, new DAction { Kind = DActionKind.FreeMove, ActorId = "vanguard", TargetCell = new DPos(1, 3) });
-            Assert.That(state.FindUnit("vanguard").MoveRemaining, Is.EqualTo(2));
             var bash = ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "vanguard", TargetId = "scout_a" });
             Assert.That(state.FindUnit("scout_a").Alive, Is.False);
             Assert.That(bash.EnergyGained, Is.EqualTo(1));
             Assert.That(state.Energy, Is.EqualTo(1));
-
-            // Step 6: Vanguard spends remaining 2 move to flank captain's left at C3(2,2)
             ApplyValid(state, new DAction { Kind = DActionKind.FreeMove, ActorId = "vanguard", TargetCell = new DPos(2, 2) });
-            Assert.That(state.FindUnit("vanguard").MoveRemaining, Is.EqualTo(0));
 
             // Step 7: Mage casts Starfire on D3 captain, hitting captain + E3 crossbow_a, drawing 1 card!
             int handBeforeMage = state.Hand.Count;
             var starfire = ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "mage", TargetCell = new DPos(3, 2) });
-            Assert.That(state.FindUnit("captain").Shield, Is.EqualTo(7));
             Assert.That(state.FindUnit("captain").StarMark, Is.True);
             Assert.That(state.FindUnit("crossbow_a").Hp, Is.EqualTo(5));
             Assert.That(state.FindUnit("crossbow_a").StarMark, Is.True);
@@ -52,28 +63,33 @@ namespace VC5PvE.DualTrack.Tests
             var snipe = ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "archer", TargetId = "crossbow_a" });
             Assert.That(state.FindUnit("crossbow_a").Alive, Is.False);
             Assert.That(state.Energy, Is.EqualTo(2));
-            Assert.That(state.FindUnit("captain").Shield, Is.EqualTo(3));
-            Assert.That(state.FindUnit("captain").Hp, Is.EqualTo(7));
             Assert.That(snipe.CardsDrawn, Is.EqualTo(1));
             Assert.That(state.FindUnit("archer").MoveRemaining, Is.EqualTo(2));
 
-            // Step 9: Archer steps into freed E3(4,2) golden flank cell!
             ApplyValid(state, new DAction { Kind = DActionKind.FreeMove, ActorId = "archer", TargetCell = new DPos(4, 2) });
-
-            // Step 10: CrossPincer breaks remaining 3 shield & kills captain, transitioning cleanly into Act 2 free-practice (2 pursuers)!
             var pincer = state.Hand.First(c => c.Kind == DCard.CrossPincer);
             var breakPlan = ApplyValid(state, new DAction { Kind = DActionKind.PlayCard, CardId = pincer.Id, TargetId = "captain" });
             Assert.That(breakPlan.FlankedBonus, Is.True);
-            Assert.That(breakPlan.ShieldBroken, Is.EqualTo(3));
-            Assert.That(breakPlan.TriggeredAct2Transition, Is.True);
-            Assert.That(state.Act, Is.EqualTo(2));
+            Assert.That(state.FindUnit("captain").Alive, Is.False);
+            Assert.That(breakPlan.TriggeredAct3Transition, Is.True);
+            Assert.That(breakPlan.Events.Any(e => e.Kind == DEventKind.WaveArrived && e.ActorId == "patrol_free" && e.To == new DPos(4, 1) && e.Label == "教学完成！2 名追兵赶到，开始自由练手！"), Is.True);
+            Assert.That(state.Act, Is.EqualTo(3));
+            Assert.That(state.Energy, Is.GreaterThanOrEqualTo(2));
             Assert.That(state.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(2));
             AssertDeployment(state, "scout_free", new DPos(2, 1), 4);
             AssertDeployment(state, "patrol_free", new DPos(4, 1), 6);
+
+            // Act 3: use refreshed actions to clear both pursuers.
+            ApplyValid(state, new DAction { Kind = DActionKind.FreeMove, ActorId = "mage", TargetCell = new DPos(3, 3) });
+            var freePracticeMage = ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "mage", TargetCell = new DPos(3, 1) });
+            Assert.That(freePracticeMage.CardsDrawn, Is.EqualTo(1));
+            ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "archer", TargetId = "patrol_free" });
+            ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "vanguard", TargetId = "scout_free" });
+            Assert.That(state.Phase, Is.EqualTo(DPhase.Won));
         }
 
         [Test]
-        public void Stage2_OpeningDeploymentAndBarrelDamage_LeadToRoundTwoReinforcements()
+        public void Stage2_OpeningDeploymentAndBarrelDamage_HasNoReinforcementWave()
         {
             var deck = DualTrackCampaign.CreateInitialDeck();
             var reward = new DCardInstance { Id = "reward-boulder", Kind = DCard.BoulderToss };
@@ -81,7 +97,10 @@ namespace VC5PvE.DualTrack.Tests
 
             var s2 = DualTrackCampaign.CreateStage2(29, deck, reward.Id);
             Assert.That(s2.Hand.Any(c => c.Id == reward.Id), Is.True);
-            Assert.That(s2.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(5));
+            Assert.That(s2.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(6));
+            Assert.That(s2.Stage2WaveSpawned, Is.True);
+            AssertDeployment(s2, "heavy_guard", new DPos(3, 1), 10);
+            Assert.That(s2.FindUnit("heavy_guard").Shield, Is.EqualTo(4));
             AssertDeployment(s2, "patrol_1", new DPos(3, 2), 8);
             AssertDeployment(s2, "patrol_2", new DPos(4, 2), 8);
             AssertDeployment(s2, "scout_1", new DPos(1, 3), 5);
@@ -93,7 +112,7 @@ namespace VC5PvE.DualTrack.Tests
             Assert.That(s2.BlockingPropAt(barrelCell), Is.Null);
             Assert.That(s2.FindUnit("patrol_2").Hp, Is.EqualTo(4));
             Assert.That(s2.FindUnit("scout_2").Hp, Is.EqualTo(1));
-            Assert.That(s2.Stage2WaveSpawned, Is.False);
+            Assert.That(s2.Stage2WaveSpawned, Is.True);
 
             var end = DualTrackRules.EndTurn(s2);
             Assert.That(end.Valid, Is.True, end.Reason);
@@ -101,36 +120,46 @@ namespace VC5PvE.DualTrack.Tests
             Assert.That(end.After.Stage2WaveSpawned, Is.True);
             Assert.That(end.After.FindUnit("heavy_guard")?.Hp, Is.EqualTo(10));
             Assert.That(end.After.FindUnit("heavy_guard")?.Shield, Is.EqualTo(4));
-            Assert.That(end.After.FindUnit("crossbow_2")?.Hp, Is.EqualTo(5));
-            Assert.That(end.After.FindUnit("scout_3")?.Hp, Is.EqualTo(5));
-            Assert.That(end.EnemySteps.Any(step => step.ActorId == "heavy_guard" || step.ActorId == "crossbow_2" || step.ActorId == "scout_3"), Is.False);
+            Assert.That(end.After.Units.Any(u => u.Id == "crossbow_2" || u.Id == "scout_3"), Is.False);
         }
 
         [Test]
-        public void Stage2_PlayerActionLeavingTwoEnemies_SpawnsReinforcementsImmediately()
+        public void Stage2_AtTwoEnemiesAndAfterEndTurn_DoesNotSpawnReinforcements()
         {
             var s2 = DualTrackCampaign.CreateStage2(29, DualTrackCampaign.CreateInitialDeck());
-            s2.FindUnit("patrol_1").Hp = 0;
-            s2.FindUnit("scout_1").Hp = 0;
-            s2.FindUnit("scout_2").Hp = 4;
+            foreach (var enemy in s2.Units.Where(u => !u.Player && u.Id != "patrol_1" && u.Id != "scout_1"))
+                enemy.Hp = 0;
 
             ApplyValid(s2, new DAction { Kind = DActionKind.FreeMove, ActorId = "vanguard", TargetCell = new DPos(2, 4) });
-            Assert.That(DualTrackRules.EnemyPreview(s2).After.Stage2WaveSpawned, Is.False);
-            var attack = new DAction { Kind = DActionKind.FreeAttack, ActorId = "archer", TargetCell = new DPos(4, 3) };
-            var preview = DualTrackRules.Plan(s2, attack);
-            Assert.That(preview.Valid, Is.True, preview.Reason);
-            Assert.That(preview.After.Stage2WaveSpawned, Is.True);
-            Assert.That(s2.Stage2WaveSpawned, Is.False);
-            Assert.That(s2.FindUnit("scout_2").Hp, Is.EqualTo(4));
-            ApplyValid(s2, attack);
-
-            Assert.That(s2.Round, Is.EqualTo(1));
             Assert.That(s2.Stage2WaveSpawned, Is.True);
-            Assert.That(s2.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(5));
-            AssertDeployment(s2, "heavy_guard", new DPos(3, 1), 10);
-            Assert.That(s2.FindUnit("heavy_guard").Shield, Is.EqualTo(4));
-            AssertDeployment(s2, "crossbow_2", new DPos(4, 1), 5);
-            AssertDeployment(s2, "scout_3", new DPos(2, 1), 5);
+            Assert.That(s2.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(2));
+            var end = DualTrackRules.EndTurn(s2);
+            Assert.That(end.Valid, Is.True, end.Reason);
+            Assert.That(end.After.Round, Is.EqualTo(2));
+            Assert.That(s2.Stage2WaveSpawned, Is.True);
+            Assert.That(end.After.Units.Count(u => !u.Player && u.Alive), Is.EqualTo(2));
+            Assert.That(end.After.Units.Any(u => u.Id == "crossbow_2" || u.Id == "scout_3"), Is.False);
+        }
+
+        [Test]
+        public void Mage_Starfire_TargetsEmptyFloorTile_HitsTwoEnemiesAndDrawsCard()
+        {
+            var state = new DState { Stage = 2, Phase = DPhase.Player };
+            state.Units.Add(new DUnit { Id = "mage", Role = DRole.Mage, Name = "术师", Player = true, Hp = 6, MaxHp = 6, Position = new DPos(3, 4) });
+            state.Units.Add(new DUnit { Id = "enemy-a", Role = DRole.Scout, Name = "斥候甲", Player = false, Hp = 4, MaxHp = 4, Position = new DPos(3, 1) });
+            state.Units.Add(new DUnit { Id = "enemy-b", Role = DRole.Patrol, Name = "巡兵乙", Player = false, Hp = 6, MaxHp = 6, Position = new DPos(4, 2) });
+            state.Deck.Add(new DCardInstance { Id = "drawn", Kind = DCard.Shockwave });
+            var emptyCenter = new DPos(3, 2);
+            Assert.That(state.UnitAt(emptyCenter), Is.Null);
+
+            var plan = ApplyValid(state, new DAction { Kind = DActionKind.FreeAttack, ActorId = "mage", TargetCell = emptyCenter });
+
+            Assert.That(plan.CardsDrawn, Is.EqualTo(1));
+            Assert.That(state.Hand.Single().Id, Is.EqualTo("drawn"));
+            Assert.That(state.FindUnit("enemy-a").Hp, Is.EqualTo(3));
+            Assert.That(state.FindUnit("enemy-b").Hp, Is.EqualTo(5));
+            Assert.That(state.FindUnit("enemy-a").StarMark, Is.True);
+            Assert.That(state.FindUnit("enemy-b").StarMark, Is.True);
         }
 
         [Test]
@@ -284,6 +313,8 @@ namespace VC5PvE.DualTrack.Tests
         public void MovePool_AllowsSplitMovementAndArcherSnipeThenRetreat()
         {
             var s = DualTrackCampaign.CreateStage1(17);
+            ApplyValid(s, new DAction { Kind = DActionKind.FreeMove, ActorId = "vanguard", TargetCell = new DPos(1, 3) });
+            ApplyValid(s, new DAction { Kind = DActionKind.FreeAttack, ActorId = "vanguard", TargetId = "scout_intro" });
             var vanguard = s.FindUnit("vanguard"); // B5 (1,4), MoveRemaining = 3
             Assert.That(vanguard.MoveRemaining, Is.EqualTo(3));
 
