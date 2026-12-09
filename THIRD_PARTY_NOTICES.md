@@ -1,7 +1,5 @@
 # Third-party notices
 
-Paths below are relative to Prototypes/VC5PvE. See that project for the distributable notice file.
-
 ## Kenney RPG Audio
 
 - Author: Kenney Vleugels (Kenney.nl)
@@ -41,3 +39,9 @@ Paths below are relative to Prototypes/VC5PvE. See that project for the distribu
 - Source: https://kenney.nl/assets/fantasy-town-kit
 - License: CC0; original `License.txt` is retained at `Assets/Art/External/KenneyFantasyTownKit/LICENSE.txt`.
 - Selected FBX wall, pillar, steps, rock and fence models are under `Assets/Art/External/KenneyFantasyTownKit/Models/FBX format/`; matching texture dependency is under its `Textures/` subfolder.
+
+## Original generated art
+- 2026-10-02: `daylight-forest.png`, `daylight-terrain.png`, and transparent `daylight-props.png` were generated for this project with native imagegen. Matching prompt text files are retained. These supply the current morning forest backdrop, terrain textures and painted scenery sprites; no extracted The Bell Echoes artwork is used.
+- Current unit standees are unchanged copies of this workspace's earlier v2/v3 artwork from `Assets/TcgEngine/Resources/VC5/BoardStandees/`: commander, flanker, rifleman, frontliner. Local copies and role mapping are in `Assets/Art/LegacyStandees/SOURCE.md`. The former 32x32 CC0 sheet remains archived but is no longer the active unit appearance.
+- Title background and terrain atlas were created for this prototype using native imagegen (2026-10-01). Prompts and source records are retained in Assets/Art/Generated/. They do not contain extracted artwork from The Bell Echoes.
+- MCP for Unity is embedded at `Packages/com.coplaydev.unity-mcp`. This project uses release `10.3.0` with the matching `mcpforunityserver` HTTP server. [Upstream license](https://github.com/CoplayDev/unity-mcp/blob/v10.3.0/LICENSE).
