@@ -1,19 +1,28 @@
-# 森钟战术 · 独立 PvE 原型
+# VC5PvE 双轨战役
+
+用 Unity Hub 添加本仓库根目录，选择 Unity 2021.3.33f1c1。打开 `Assets/VC5PvE/DualTrack/Scenes/DualTrack_Campaign.unity` 后按 Play，或使用菜单 `VC5PvE/Dual Track/Open Stage 1-2 Campaign`。默认 Build Settings 仍保留 Title 和 ForestRuins。
+
+- 当前规则、卡牌与关卡见[现行设计文档](Docs/README.md)，试玩反馈与迭代计划见[开发看板](Docs/05_开发日志与实装维护记录.md)。
+- 从原工作区继续开发前，阅读[反重力工程迁移交接](Docs/反重力工程迁移交接.md)。旧工程、提交、发布包哈希及恢复方法见[主线迁移与回滚记录](Docs/VC5PvE主线迁移与回滚记录.md)。
+
+下面保留个人 AP 与早期共享 AP 原型的资料。
+
+## 历史玩法与发布记录（旧路径按当时布局记载）
 
 Unity 2021.3.33f1c1 / URP 12.1.13 / Windows x64、Android ARM64。工程位于 `Prototypes/VC5PvE`，拥有独立 Assets、Packages、ProjectSettings 和构建入口。
 
 ## 共享 AP 单关 · 晴岚炮台
 
-2026-11-16：固定开局使用聚焦实操教学，按金框完成选人、短步、拖牌、战技、普攻与留牌；动作完成才推进。框选跟随实际对象，可确认退出后继续本局。2026-11-17 更新：教学末尾“开始自由战斗”恢复固定初始战局，并关闭教学；中途跳过仍保留当前局面。[实装截图与验证](../../Docs/ArtReviews/2026-11-16-晴岚聚焦教学/implemented/README.md)。
+2026-11-16：固定开局使用聚焦实操教学，按金框完成选人、短步、拖牌、战技、普攻与留牌；动作完成才推进。框选跟随实际对象，可确认退出后继续本局。2026-11-17 更新：教学末尾“开始自由战斗”恢复固定初始战局，并关闭教学；中途跳过仍保留当前局面。[实装截图与验证](https://github.com/2653223230/ValkyriaChronicles5/blob/2ed87875a692a21787b9a1ab689097c104f219e4/Docs/ArtReviews/2026-11-16-%E6%99%B4%E5%B2%9A%E8%81%9A%E7%84%A6%E6%95%99%E5%AD%A6/implemented/README.md)。
 
-策划审核与修改使用两份总稿：[共享 AP 玩法规则与完整牌表](../../Docs/共享AP玩法规则与完整牌表.md) · [晴岚炮台关卡、交互与界面设计](../../Docs/晴岚炮台关卡、交互与界面设计.md)。
+策划审核与修改使用两份总稿：[共享 AP 玩法规则与完整牌表](https://github.com/2653223230/ValkyriaChronicles5/blob/2ed87875a692a21787b9a1ab689097c104f219e4/Docs/%E5%85%B1%E4%BA%ABAP%E7%8E%A9%E6%B3%95%E8%A7%84%E5%88%99%E4%B8%8E%E5%AE%8C%E6%95%B4%E7%89%8C%E8%A1%A8.md) · [晴岚炮台关卡、交互与界面设计](https://github.com/2653223230/ValkyriaChronicles5/blob/2ed87875a692a21787b9a1ab689097c104f219e4/Docs/%E6%99%B4%E5%B2%9A%E7%82%AE%E5%8F%B0%E5%85%B3%E5%8D%A1%E3%80%81%E4%BA%A4%E4%BA%92%E4%B8%8E%E7%95%8C%E9%9D%A2%E8%AE%BE%E8%AE%A1.md)。
 
-在 Unity 打开 `Assets/VC5PvE/SharedAP/Scenes/SharedAP_Qinglan.unity` 后按 Play，或选菜单 `VC5PvE > Shared AP > Open Qinglan (independent version)`。开发交接和历次验证见[实现记录](../../Docs/VC5PvE_共享AP晴岚炮台_实现与审核记录_20261029.md)。
+在 Unity 打开 `Assets/VC5PvE/SharedAP/Scenes/SharedAP_Qinglan.unity` 后按 Play，或选菜单 `VC5PvE > Shared AP > Open Qinglan (independent version)`。开发交接和历次验证见[实现记录](https://github.com/2653223230/ValkyriaChronicles5/blob/2ed87875a692a21787b9a1ab689097c104f219e4/Docs/VC5PvE_%E5%85%B1%E4%BA%ABAP%E6%99%B4%E5%B2%9A%E7%82%AE%E5%8F%B0_%E5%AE%9E%E7%8E%B0%E4%B8%8E%E5%AE%A1%E6%A0%B8%E8%AE%B0%E5%BD%95_20261029.md)。
 
 以下“直接试玩”至后续历史记录介绍的是个人AP三关版本。
 ## 直接试玩
 
-**v0.2.0 个人 AP 三关版已发布 Windows／Android 试玩包。** [下载发行版](https://github.com/2653223230/ValkyriaChronicles5/releases/tag/pve-v0.2.0-personal-ap-20261029)：Windows完整解压后运行exe；Android为7.0以上ARM64、调试签名APK，尚未真机验收。实际提交、校验值与构建过程见[发布记录](../../Docs/Releases/VC5PvE_v0.2.0_个人AP三关版_20261029_发布记录.md)。编辑器试玩：Unity Hub 添加本目录 `Prototypes/VC5PvE`，使用 Unity 2021.3.33f1c1。
+**v0.2.0 个人 AP 三关版已发布 Windows／Android 试玩包。** [下载发行版](https://github.com/2653223230/ValkyriaChronicles5/releases/tag/pve-v0.2.0-personal-ap-20261029)：Windows完整解压后运行exe；Android为7.0以上ARM64、调试签名APK，尚未真机验收。实际提交、校验值与构建过程见[发布记录](https://github.com/2653223230/ValkyriaChronicles5/blob/2ed87875a692a21787b9a1ab689097c104f219e4/Docs/Releases/VC5PvE_v0.2.0_%E4%B8%AA%E4%BA%BAAP%E4%B8%89%E5%85%B3%E7%89%88_20261029_%E5%8F%91%E5%B8%83%E8%AE%B0%E5%BD%95.md)。编辑器试玩：Unity Hub 添加本目录 `Prototypes/VC5PvE`，使用 Unity 2021.3.33f1c1。
 
 - 从开始界面进入：打开 `Assets/VC5PvE/Scenes/Title.unity`，按 Play，再点“开始游戏”。
 - 直接进首关：打开 `Assets/VC5PvE/Scenes/ForestRuins.unity`，按 Play，部署后点“开始战斗”。
@@ -47,7 +56,7 @@ Builder 生成 Prefab、URP 材质和 Title/ForestRuins 两个场景；手工修
 
 ## 验证及范围
 
-2026-10-29 发布前重新运行：EditMode38/38、PlayMode36/36通过，控制台错误0条。三关旧障碍残留修复已复验，1080p和1366×768画面曾于10月22日检查；历史视觉证据见 [选人后目标出牌实施计划](../../Docs/Plans/2026-10-22-VC5PvE选人后目标出牌.md)。双平台构建与实机验证状态以本次发布记录为准。下列较早测试记录不覆盖后来新增功能。
+2026-10-29 发布前重新运行：EditMode38/38、PlayMode36/36通过，控制台错误0条。三关旧障碍残留修复已复验，1080p和1366×768画面曾于10月22日检查；历史视觉证据见 [选人后目标出牌实施计划](https://github.com/2653223230/ValkyriaChronicles5/blob/2ed87875a692a21787b9a1ab689097c104f219e4/Docs/Plans/2026-10-22-VC5PvE%E9%80%89%E4%BA%BA%E5%90%8E%E7%9B%AE%E6%A0%87%E5%87%BA%E7%89%8C.md)。双平台构建与实机验证状态以本次发布记录为准。下列较早测试记录不覆盖后来新增功能。
 
 2026-10-02：编译和运行控制台0错误，PlayMode 6/6通过（新增基础菜单默认隐藏、选中显示、空地/选动作关闭、辅助急救、AP不足禁用）。实际鼠标悬停验证上浮40/缩放1.06；拖到己方执行者后复位，未确认时仍6牌/3AP；退出卡牌详情恢复敌方意图。1920×1080战场/悬停、1280×720辅助菜单均已实拍检查。记录见仓库 `Docs/ArtReviews/2026-10-02-HD2D/README.md`。未重新打包，最终美术观感和自然通关平衡仍由用户试玩验收。
 

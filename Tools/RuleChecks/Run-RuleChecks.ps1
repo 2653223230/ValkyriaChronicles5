@@ -1,6 +1,5 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$repoRoot = (Resolve-Path (Join-Path $projectRoot '..\..\..\..')).Path
 $unityRoot = ('D:\unity\' + [char]0x5B89 + [char]0x88C5 + [char]0x4F4D + [char]0x7F6E + '\2021.3.33f1c1\Editor\Data\MonoBleedingEdge')
 $csc = Join-Path $unityRoot 'lib\mono\4.5\csc.exe'
 $mono = Join-Path $unityRoot 'bin\mono.exe'

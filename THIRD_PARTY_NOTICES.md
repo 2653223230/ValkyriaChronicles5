@@ -45,3 +45,27 @@
 - Current unit standees are unchanged copies of this workspace's earlier v2/v3 artwork from `Assets/TcgEngine/Resources/VC5/BoardStandees/`: commander, flanker, rifleman, frontliner. Local copies and role mapping are in `Assets/Art/LegacyStandees/SOURCE.md`. The former 32x32 CC0 sheet remains archived but is no longer the active unit appearance.
 - Title background and terrain atlas were created for this prototype using native imagegen (2026-10-01). Prompts and source records are retained in Assets/Art/Generated/. They do not contain extracted artwork from The Bell Echoes.
 - MCP for Unity is embedded at `Packages/com.coplaydev.unity-mcp`. This project uses release `10.3.0` with the matching `mcpforunityserver` HTTP server. [Upstream license](https://github.com/CoplayDev/unity-mcp/blob/v10.3.0/LICENSE).
+
+## Embedded MCP for Unity 10.3.0 license
+
+MIT License
+
+Copyright (c) 2025 CoplayDev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
